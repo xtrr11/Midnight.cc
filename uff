@@ -1,0 +1,2409 @@
+-- Midnight.cc | NFL Universe
+-- Register limit fixed
+
+do -- Main scope to free top-level registers
+local UserInputService = game:GetService("UserInputService")
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+if isMobile then
+    -- Mobile Rayfield version (full)
+    local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+    
+    local Players = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local Workspace = game:GetService("Workspace")
+    local plr = Players.LocalPlayer
+
+    getgenv().SecureMode = true
+
+    local mechMod = ReplicatedStorage:FindFirstChild("Assets") 
+        and ReplicatedStorage.Assets:FindFirstChild("Modules") 
+        and ReplicatedStorage.Assets.Modules:FindFirstChild("Client") 
+        and ReplicatedStorage.Assets.Modules.Client:FindFirstChild("Mechanics")
+    
+    if mechMod then
+        mechMod = require(mechMod)
+    end
+
+    local ConnectionManager = {}
+    ConnectionManager.connections = {}
+
+    function ConnectionManager:Add(name, connection)
+        if self.connections[name] then
+            self.connections[name]:Disconnect()
+        end
+        self.connections[name] = connection
+    end
+
+    function ConnectionManager:Remove(name)
+        if self.connections[name] then
+            self.connections[name]:Disconnect()
+            self.connections[name] = nil
+        end
+    end
+
+    function ConnectionManager:CleanupAll()
+        for name, conn in pairs(self.connections) do
+            if conn then
+                conn:Disconnect()
+            end
+        end
+        self.connections = {}
+    end
+
+    local pullVectorEnabled = false
+    local smoothPullEnabled = false
+    local isPullingBall = false
+    local isSmoothPulling = false
+    local walkSpeedEnabled = false
+    local jumpPowerEnabled = false
+    local bigheadEnabled = false
+    local tackleReachEnabled = false
+    local playerHitboxEnabled = false
+    local jumpBoostEnabled = false
+    local jumpBoostTradeMode = false
+    local diveBoostEnabled = false
+    local autoFollowBallCarrierEnabled = false
+    local pullButtonActive = false
+    local legPullButtonActive = false
+    local dragButtonsEnabled = false
+    local CanDiveBoost = true
+    local CanBoost = true
+    local isSprinting = false
+    local staminaDepletionEnabled = false
+
+    local offsetDistance = 15
+    local magnetSmoothness = 0.20
+    local customWalkSpeed = 25
+    local customJumpPower = 50
+    local bigheadSize = 1
+    local bigheadTransparency = 0.5
+    local tackleReachDistance = 5
+    local playerHitboxSize = 5
+    local maxPullDistance = 35
+    local autoFollowBlatancy = 0.5
+    local BOOST_FORCE_Y = 32
+    local BALL_DETECTION_RADIUS = 10
+    local BOOST_COOLDOWN = 1
+    local DIVE_BOOST_POWER = 15
+    local DIVE_BOOST_COOLDOWN = 2
+    local diveBoostPower = 2.2
+
+    local jumpConnection = nil
+    local bigheadConnection = nil
+    local tackleReachConnection = nil
+    local playerHitboxConnection = nil
+    local walkSpeedConnection = nil
+    local autoFollowConnection = nil
+    local mobileInputMethod = "Buttons" 
+    local isParkMatch = Workspace:FindFirstChild("ParkMatchMap") ~= nil
+
+    local character = plr.Character or plr.CharacterAdded:Wait()
+    local humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+    local humanoid = character:WaitForChild("Humanoid")
+    local head = character:WaitForChild("Head")
+    local defaultHeadSize = head.Size
+    local defaultHeadTransparency = head.Transparency
+
+    local function onCharacterAdded(char)
+        character = char
+        humanoidRootPart = char:WaitForChild("HumanoidRootPart")
+        humanoid = char:WaitForChild("Humanoid")
+        head = char:WaitForChild("Head")
+        defaultHeadSize = head.Size
+        defaultHeadTransparency = head.Transparency
+    end
+
+    ConnectionManager:Add("CharacterAdded", plr.CharacterAdded:Connect(onCharacterAdded))
+
+    local function getFootball()
+        local parkMap = Workspace:FindFirstChild("ParkMap")
+        if parkMap and parkMap:FindFirstChild("Replicated") then
+            local fields = parkMap.Replicated:FindFirstChild("Fields")
+            if fields then
+                local parkFields = {
+                    fields:FindFirstChild("LeftField"),
+                    fields:FindFirstChild("RightField"),
+                    fields:FindFirstChild("BLeftField"),
+                    fields:FindFirstChild("BRightField"),
+                    fields:FindFirstChild("HighField"),
+                    fields:FindFirstChild("TLeftField"),
+                    fields:FindFirstChild("TRightField")
+                }
+                
+                for _, field in ipairs(parkFields) do
+                    if field and field:FindFirstChild("Replicated") then
+                        local football = field.Replicated:FindFirstChild("Football")
+                        if football and football:IsA("BasePart") then 
+                            return football 
+                        end
+                    end
+                end
+            end
+        end
+        
+        if isParkMatch then
+            local parkMatchFootball = Workspace:FindFirstChild("ParkMatchMap")
+            if parkMatchFootball and parkMatchFootball:FindFirstChild("Replicated") then
+                parkMatchFootball = parkMatchFootball.Replicated:FindFirstChild("Fields")
+                if parkMatchFootball and parkMatchFootball:FindFirstChild("MatchField") then
+                    parkMatchFootball = parkMatchFootball.MatchField:FindFirstChild("Replicated")
+                    if parkMatchFootball then
+                        local football = parkMatchFootball:FindFirstChild("Football")
+                        if football and football:IsA("BasePart") then return football end
+                    end
+                end
+            end
+        end
+        
+        local gamesFolder = Workspace:FindFirstChild("Games")
+        if gamesFolder then
+            for _, gameInstance in ipairs(gamesFolder:GetChildren()) do
+                local replicatedFolder = gameInstance:FindFirstChild("Replicated")
+                if replicatedFolder then
+                    local kickoffFootball = replicatedFolder:FindFirstChild("918f5408-d86a-4fb8-a88c-5cab57410acf")
+                    if kickoffFootball and kickoffFootball:IsA("BasePart") then return kickoffFootball end
+                    for _, item in ipairs(replicatedFolder:GetChildren()) do
+                        if item:IsA("BasePart") and item.Name == "Football" then return item end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function getBallCarrier()
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= plr and player.Character then
+                local football = player.Character:FindFirstChild("Football")
+                if football then
+                    return player
+                end
+            end
+        end
+        return nil
+    end
+
+    local function teleportToBall()
+        local ball = getFootball()
+        if ball and humanoidRootPart then
+            if Workspace:FindFirstChild("ParkMap") then
+                local distance = (ball.Position - humanoidRootPart.Position).Magnitude
+                
+                if distance > maxPullDistance then
+                    return
+                end
+            end
+            
+            local ballVelocity = ball.Velocity or Vector3.zero
+            local ballPosition = ball.Position
+            local direction = ballVelocity.Magnitude > 0.1 and ballVelocity.Unit or Vector3.new(0,0,1)
+            local targetPosition = ballPosition + (direction * 12) - Vector3.new(0, 1.5, 0) + Vector3.new(0, 5.197499752044678 / 6, 0)
+            local lookDirection = (ballPosition - humanoidRootPart.Position).Unit
+            humanoidRootPart.CFrame = CFrame.new(targetPosition, targetPosition + lookDirection)
+        end
+    end
+
+    local function smoothTeleportToBall()
+        local ball = getFootball()
+        if ball and humanoidRootPart then
+            if Workspace:FindFirstChild("ParkMap") then
+                local distance = (ball.Position - humanoidRootPart.Position).Magnitude
+                if distance > maxPullDistance then return end
+            end
+            
+            local ballVelocity = ball.Velocity or Vector3.zero
+            local ballSpeed = ballVelocity.Magnitude
+            local offset = (ballSpeed > 0) and (ballVelocity.Unit * offsetDistance) or Vector3.new(0, 0, 0)
+            local targetPosition = ball.Position + offset + Vector3.new(0, 3, 0)
+            local lookDirection = (ball.Position - humanoidRootPart.Position).Unit
+            humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(CFrame.new(targetPosition, targetPosition + lookDirection), magnetSmoothness)
+        end
+    end
+
+    local function applyJumpBoost(rootPart)
+        local bv = Instance.new("BodyVelocity")
+        bv.Velocity = Vector3.new(0, BOOST_FORCE_Y, 0)
+        bv.MaxForce = Vector3.new(0, math.huge, 0)
+        bv.P = 5000
+        bv.Parent = rootPart
+        game:GetService("Debris"):AddItem(bv, 0.2)
+    end
+
+    -- Turkey farm (scoped)
+    do
+        local TweenService = game:GetService("TweenService")
+        getgenv().turkeyFarmEnabled = getgenv().turkeyFarmEnabled or false
+        getgenv().turkeySpeed = getgenv().turkeySpeed or 0.3
+
+        local turkeyFarmConnection = nil
+        local isFarming = false
+
+        local function getChar()
+            return plr.Character, plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+        end
+
+        local function basket()
+            local id = plr.Replicated and plr.Replicated:FindFirstChild("TeamID") and plr.Replicated.TeamID.Value
+            return id == "AwayTeam" and Vector3.new(137, 372, 0) or Vector3.new(-138, 372, 2)
+        end
+
+        local function getMG()
+            if not workspace:FindFirstChild("MiniGames") then return nil end
+            for _, v in ipairs(workspace.MiniGames:GetChildren()) do
+                local r = v:FindFirstChild("Replicated")
+                if r and r:FindFirstChild("Turkeys") then
+                    return r
+                end
+            end
+            return nil
+        end
+
+        local function isTurkeyValid(turkey)
+            return turkey and turkey.Parent and turkey:IsDescendantOf(workspace)
+        end
+
+        local function tweenToPosition(hrp, targetPos, speed, turkey)
+            speed = speed or 0.5
+            local distance = (hrp.Position - targetPos).Magnitude
+            local tweenSpeed = math.max(speed, distance / 100)
+
+            local tweenInfo = TweenInfo.new(
+                tweenSpeed,
+                Enum.EasingStyle.Linear,
+                Enum.EasingDirection.InOut
+            )
+
+            local goal = {CFrame = CFrame.new(targetPos)}
+            local tween = TweenService:Create(hrp, tweenInfo, goal)
+
+            tween:Play()
+
+            if turkey then
+                local connection
+                local startY = hrp.Position.Y
+                connection = game:GetService("RunService").Heartbeat:Connect(function()
+                    if not isTurkeyValid(turkey) then
+                        tween:Cancel()
+                        connection:Disconnect()
+                        return
+                    end
+                    
+                    if hrp.Position.Y < (startY - 10) then
+                        tween:Cancel()
+                        connection:Disconnect()
+                        return
+                    end
+                end)
+                
+                tween.Completed:Wait()
+                connection:Disconnect()
+                
+                if hrp.Position.Y < (startY - 10) then
+                    return false
+                end
+                
+                return isTurkeyValid(turkey)
+            else
+                tween.Completed:Wait()
+                return true
+            end
+        end
+
+        game:GetService("RunService").Heartbeat:Connect(function()
+            if getgenv().turkeyFarmEnabled then
+                if not turkeyFarmConnection then
+                    turkeyFarmConnection = game:GetService("RunService").Heartbeat:Connect(function()
+                        if not getgenv().turkeyFarmEnabled then
+                            if turkeyFarmConnection then
+                                turkeyFarmConnection:Disconnect()
+                                turkeyFarmConnection = nil
+                            end
+                            return
+                        end
+                        
+                        if isFarming then return end
+                        isFarming = true
+                        
+                        task.spawn(function()
+                            local char, hrp = getChar()
+                            if not char or not hrp then 
+                                isFarming = false
+                                return 
+                            end
+                            
+                            local replicated = getMG()
+                            if not replicated then 
+                                isFarming = false
+                                return 
+                            end
+                            
+                            local turkeyList = replicated:FindFirstChild("Turkeys")
+                            if not turkeyList then 
+                                isFarming = false
+                                return 
+                            end
+                            
+                            local turkeys = {}
+                            for _, turkey in pairs(turkeyList:GetChildren()) do
+                                if turkey:IsA("BasePart") and isTurkeyValid(turkey) then
+                                    table.insert(turkeys, turkey)
+                                end
+                            end
+                            
+                            for _, turkey in ipairs(turkeys) do
+                                if not getgenv().turkeyFarmEnabled then break end
+                                
+                                if isTurkeyValid(turkey) then
+                                    pcall(function()
+                                        local char2, hrp2 = getChar()
+                                        if not hrp2 then return end
+                                        
+                                        local yDifference = hrp2.Position.Y - turkey.Position.Y
+                                        if yDifference > 15 then
+                                            return
+                                        end
+                                        
+                                        local stillValid = tweenToPosition(hrp2, turkey.Position, getgenv().turkeySpeed, turkey)
+                                        
+                                        if stillValid and isTurkeyValid(turkey) then
+                                            firetouchinterest(hrp2, turkey, 0)
+                                            firetouchinterest(hrp2, turkey, 1)
+                                            task.wait(0.1)
+                                            
+                                            tweenToPosition(hrp2, basket(), getgenv().turkeySpeed, nil)
+                                            task.wait(0.1)
+                                        end
+                                    end)
+                                end
+                            end
+                            
+                            isFarming = false
+                        end)
+                    end)
+                end
+            else
+                if turkeyFarmConnection then
+                    turkeyFarmConnection:Disconnect()
+                    turkeyFarmConnection = nil
+                end
+            end
+        end)
+    end
+
+    local function setupJumpBoost(character)
+        local root = character:WaitForChild("HumanoidRootPart")
+
+        ConnectionManager:Add("JumpBoostTouch", root.Touched:Connect(function(hit)
+            if not jumpBoostEnabled or not CanBoost then return end
+            if root.Velocity.Y >= -2 then return end
+
+            local otherChar = hit:FindFirstAncestorWhichIsA("Model")
+            local otherHumanoid = otherChar and otherChar:FindFirstChild("Humanoid")
+
+            if otherChar and otherChar ~= character and otherHumanoid then
+                if jumpBoostTradeMode then
+                    CanBoost = false
+                    applyJumpBoost(root)
+                    task.delay(BOOST_COOLDOWN, function()
+                        CanBoost = true
+                    end)
+                else
+                    local football = getFootball()
+                    if football then
+                        local distance = (football.Position - root.Position).Magnitude
+                        if distance <= BALL_DETECTION_RADIUS then
+                            CanBoost = false
+                            applyJumpBoost(root)
+                            task.delay(BOOST_COOLDOWN, function()
+                                CanBoost = true
+                            end)
+                        end
+                    end
+                end
+            end
+        end))
+    end
+
+    local function updateDivePower()
+        if not diveBoostEnabled then return end
+        
+        local gameId = plr:FindFirstChild("Replicated") and plr.Replicated:FindFirstChild("GameID")
+        if not gameId then return end
+        
+        local gid = gameId.Value
+        
+        local gamesFolder = ReplicatedStorage:FindFirstChild("Games")
+        if gamesFolder then
+            local gameFolder = gamesFolder:FindFirstChild(gid)
+            if gameFolder then
+                local gameParams = gameFolder:FindFirstChild("GameParams")
+                if gameParams then
+                    local divePowerValue = gameParams:FindFirstChild("DivePower")
+                    if divePowerValue and divePowerValue:IsA("NumberValue") then
+                        divePowerValue.Value = diveBoostPower
+                    end
+                end
+            end
+        end
+        
+        local miniGamesFolder = ReplicatedStorage:FindFirstChild("MiniGames")
+        if miniGamesFolder then
+            local gameFolder = miniGamesFolder:FindFirstChild(gid)
+            if gameFolder then
+                local gameParams = gameFolder:FindFirstChild("GameParams")
+                if gameParams then
+                    local divePowerValue = gameParams:FindFirstChild("DivePower")
+                    if divePowerValue and divePowerValue:IsA("NumberValue") then
+                        divePowerValue.Value = diveBoostPower
+                    end
+                end
+            end
+        end
+    end
+
+    -- Mobile buttons
+    local pullButtonGui = Instance.new("ScreenGui")
+    pullButtonGui.Name = "PullButtonGui"
+    pullButtonGui.ResetOnSpawn = false
+    pullButtonGui.Parent = plr:WaitForChild("PlayerGui")
+    
+    local pullContainer = Instance.new("Frame")
+    pullContainer.Name = "PullContainer"
+    pullContainer.Size = UDim2.new(0, 100, 0, 100)
+    pullContainer.Position = UDim2.new(0.85, 0, 0.7, 0)
+    pullContainer.BackgroundTransparency = 1
+    pullContainer.Active = true
+    pullContainer.Draggable = false
+    pullContainer.Parent = pullButtonGui
+    
+    local pullButton = Instance.new("TextButton")
+    pullButton.Size = UDim2.new(0, 70, 0, 70)
+    pullButton.Position = UDim2.new(0, 15, 0, 15)
+    pullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    pullButton.BorderSizePixel = 0
+    pullButton.Text = "Pull"
+    pullButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    pullButton.Font = Enum.Font.GothamBold
+    pullButton.TextSize = 16
+    pullButton.Parent = pullContainer
+    
+    local pullCorner = Instance.new("UICorner")
+    pullCorner.CornerRadius = UDim.new(1, 0)
+    pullCorner.Parent = pullButton
+    
+    local legPullContainer = Instance.new("Frame")
+    legPullContainer.Size = UDim2.new(0, 100, 0, 100)
+    legPullContainer.Position = UDim2.new(0.85, 0, 0.55, 0)
+    legPullContainer.BackgroundTransparency = 1
+    legPullContainer.Active = true
+    legPullContainer.Draggable = false
+    legPullContainer.Parent = pullButtonGui
+    
+    local legPullButton = Instance.new("TextButton")
+    legPullButton.Size = UDim2.new(0, 70, 0, 70)
+    legPullButton.Position = UDim2.new(0, 15, 0, 15)
+    legPullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    legPullButton.BorderSizePixel = 0
+    legPullButton.Text = "Legit"
+    legPullButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    legPullButton.Font = Enum.Font.GothamBold
+    legPullButton.TextSize = 16
+    legPullButton.Parent = legPullContainer
+    
+    local legPullCorner = Instance.new("UICorner")
+    legPullCorner.CornerRadius = UDim.new(1, 0)
+    legPullCorner.Parent = legPullButton
+    
+    pullButton.MouseButton1Down:Connect(function()
+        if pullVectorEnabled then
+            isPullingBall = true
+            pullButtonActive = true
+            pullButton.BackgroundColor3 = Color3.fromRGB(0, 120, 255)
+            spawn(function()
+                while isPullingBall and pullVectorEnabled do
+                    teleportToBall()
+                    wait(0.05)
+                end
+            end)
+        end
+    end)
+    
+    pullButton.MouseButton1Up:Connect(function()
+        isPullingBall = false
+        pullButtonActive = false
+        pullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    end)
+    
+    legPullButton.MouseButton1Down:Connect(function()
+        if smoothPullEnabled then
+            isSmoothPulling = true
+            legPullButtonActive = true
+            legPullButton.BackgroundColor3 = Color3.fromRGB(0, 120, 255)
+            spawn(function()
+                while legPullButtonActive and smoothPullEnabled do
+                    smoothTeleportToBall()
+                    wait(0.01)
+                end
+            end)
+        end
+    end)
+    
+    legPullButton.MouseButton1Up:Connect(function()
+        isSmoothPulling = false
+        legPullButtonActive = false
+        legPullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    end)
+    
+    UserInputService.TouchEnded:Connect(function(touch, gameProcessed)
+        if pullButtonActive then
+            isPullingBall = false
+            pullButtonActive = false
+            pullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+        end
+        if legPullButtonActive then
+            isSmoothPulling = false
+            legPullButtonActive = false
+            legPullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+        end
+    end)
+    
+    RunService.RenderStepped:Connect(function()
+        if pullVectorEnabled then
+            pullButton.BackgroundColor3 = Color3.fromRGB(0, 200, 0)
+            pullButton.Text = "Pull ✓"
+        elseif not pullButtonActive then
+            pullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+            pullButton.Text = "Pull"
+        end
+        
+        if smoothPullEnabled then
+            legPullButton.BackgroundColor3 = Color3.fromRGB(0, 200, 0)
+            legPullButton.Text = "Legit ✓"
+        elseif not legPullButtonActive then
+            legPullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+            legPullButton.Text = "Legit"
+        end
+        
+        if mobileInputMethod == "Tapping" then
+            pullButton.Visible = false
+            legPullButton.Visible = false
+        elseif mobileInputMethod == "Buttons" or mobileInputMethod == "Both" then
+            pullButton.Visible = pullVectorEnabled
+            legPullButton.Visible = smoothPullEnabled
+        end
+    end)
+    
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if gameProcessed then return end
+        if input.UserInputType == Enum.UserInputType.Gamepad1 and input.KeyCode == Enum.KeyCode.ButtonR2 then
+            if pullVectorEnabled then
+                isPullingBall = true
+                pullButtonActive = true
+                pullButton.BackgroundColor3 = Color3.fromRGB(0, 120, 255)
+                spawn(function()
+                    while isPullingBall and pullVectorEnabled do
+                        teleportToBall()
+                        wait(0.05)
+                    end
+                end)
+            end
+            if smoothPullEnabled then
+                isSmoothPulling = true
+                legPullButtonActive = true
+                legPullButton.BackgroundColor3 = Color3.fromRGB(0, 120, 255)
+                spawn(function()
+                    while legPullButtonActive and smoothPullEnabled do
+                        smoothTeleportToBall()
+                        wait(0.01)
+                    end
+                end)
+            end
+        end
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input, gameProcessed)
+        if input.UserInputType == Enum.UserInputType.Gamepad1 and input.KeyCode == Enum.KeyCode.ButtonR2 then
+            if pullButtonActive then
+                isPullingBall = false
+                pullButtonActive = false
+                pullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+            end
+            if legPullButtonActive then
+                isSmoothPulling = false
+                legPullButtonActive = false
+                legPullButton.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+            end
+        end
+    end)
+
+    local function getPlayerTeam(player)
+        local menuGui = plr:FindFirstChild("PlayerGui")
+        if menuGui then
+            local menu = menuGui:FindFirstChild("Menu")
+            if menu then
+                local basis = menu:FindFirstChild("Basis")
+                if basis then
+                    local window = basis:FindFirstChild("Window")
+                    if window then
+                        local addFriends = window:FindFirstChild("AddFriends")
+                        if addFriends then
+                            local frame = addFriends:FindFirstChild("Basis")
+                            if frame then
+                                frame = frame:FindFirstChild("Frame")
+                                if frame then
+                                    local homeTeam = frame:FindFirstChild("HomeTeam")
+                                    local awayTeam = frame:FindFirstChild("AwayTeam")
+                                    
+                                    if homeTeam and homeTeam:FindFirstChild("Frame") then
+                                        if homeTeam.Frame:FindFirstChild(player.Name) then
+                                            return "Home"
+                                        end
+                                    end
+                                    
+                                    if awayTeam and awayTeam:FindFirstChild("Frame") then
+                                        if awayTeam.Frame:FindFirstChild(player.Name) then
+                                            return "Away"
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local Window = Rayfield:CreateWindow({
+        Name = "Kali Hub | NFL Universe [Mobile]",
+        LoadingTitle = "Loading NFL Universe Script",
+        LoadingSubtitle = "by Kali Hub",
+        ConfigurationSaving = {
+            Enabled = true,
+            FolderName = "NFLUniverse",
+            FileName = "KaliHub"
+        }
+    })
+    
+    local MainTab = Window:CreateTab("⚡ Main", nil)
+    
+    local ButtonSection = MainTab:CreateSection("Button Controls")
+    
+    MainTab:CreateToggle({
+        Name = "Draggable Buttons",
+        CurrentValue = false,
+        Flag = "DragButtons",
+        Callback = function(Value)
+            dragButtonsEnabled = Value
+            
+            pullContainer.Draggable = Value
+            legPullContainer.Draggable = Value
+            
+            if Value then
+                pullContainer.BackgroundTransparency = 0.8
+                pullContainer.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+                legPullContainer.BackgroundTransparency = 0.8
+                legPullContainer.BackgroundColor3 = Color3.fromRGB(0, 255, 0)
+            else
+                pullContainer.BackgroundTransparency = 1
+                legPullContainer.BackgroundTransparency = 1
+            end
+        end,
+    })
+    
+    MainTab:CreateDropdown({
+        Name = "Mobile Input Method",
+        Options = {"Buttons", "Tapping", "Both"},
+        CurrentOption = {"Buttons"},
+        MultipleOptions = false,
+        Flag = "InputMethod",
+        Callback = function(Option)
+            mobileInputMethod = Option[1]
+            
+            if mobileInputMethod == "Tapping" then
+                pullButton.Visible = false
+                legPullButton.Visible = false
+            elseif mobileInputMethod == "Buttons" then
+                pullButton.Visible = pullVectorEnabled
+                legPullButton.Visible = smoothPullEnabled
+            elseif mobileInputMethod == "Both" then
+                pullButton.Visible = pullVectorEnabled
+                legPullButton.Visible = smoothPullEnabled
+            end
+        end,
+    })
+
+    -- Magnet section (scoped for registers)
+    do
+        local magnetEnabled = false
+        local magnetDistance = 120
+        local showHitbox = false
+        local hitboxPart = nil
+
+        local hrp = humanoidRootPart
+        local og1 = CFrame.new()
+        local prvnt = false
+        local theonern = nil
+        local ifsm1gotfb = false
+        local posCache = {}
+
+        local validNames = {
+            ['Football'] = true,
+            ['Football MeshPart'] = true
+        }
+
+        local function isFootball(obj)
+            return obj:IsA('MeshPart') and validNames[obj.Name]
+        end
+
+        local function createHitbox()
+            if hitboxPart then
+                hitboxPart:Destroy()
+            end
+            
+            hitboxPart = Instance.new("Part")
+            hitboxPart.Name = "MagnetHitbox"
+            hitboxPart.Size = Vector3.new(magnetDistance * 2, magnetDistance * 2, magnetDistance * 2)
+            hitboxPart.Anchored = true
+            hitboxPart.CanCollide = false
+            hitboxPart.Transparency = 0.7
+            hitboxPart.Material = Enum.Material.ForceField
+            hitboxPart.Color = Color3.fromRGB(138, 43, 226)
+            hitboxPart.CastShadow = false
+            hitboxPart.Shape = Enum.PartType.Ball
+            hitboxPart.Parent = workspace
+            
+            return hitboxPart
+        end
+
+        local function removeHitbox()
+            if hitboxPart then
+                hitboxPart:Destroy()
+                hitboxPart = nil
+            end
+        end
+
+        local function updateHitbox()
+            if showHitbox and magnetEnabled and theonern and theonern.Parent then
+                if not hitboxPart then
+                    createHitbox()
+                end
+                hitboxPart.CFrame = theonern.CFrame
+                hitboxPart.Size = Vector3.new(magnetDistance * 2, magnetDistance * 2, magnetDistance * 2)
+            elseif hitboxPart then
+                removeHitbox()
+            end
+        end
+
+        local function getPingMultiplier()
+            local ping = plr:GetNetworkPing() * 1000
+            
+            if ping > 250 then
+                return 2.5
+            elseif ping > 200 then
+                return 2.0
+            elseif ping > 150 then
+                return 1.7
+            elseif ping > 100 then
+                return 1.4
+            elseif ping > 50 then
+                return 1.2
+            else
+                return 1.0
+            end
+        end
+
+        local function fbpos(fbtingy)
+            local id = tostring(fbtingy:GetDebugId())
+            local b4now = posCache[id]
+            local rn = fbtingy.Position
+            posCache[id] = rn
+            return rn, b4now or rn
+        end
+
+        local function ifsm1gotit()
+            if theonern and theonern.Parent then
+                local parent = theonern.Parent
+                if parent:IsA('Model') and game.Players:GetPlayerFromCharacter(parent) then
+                    return true
+                end
+                for _, player in next, game.Players:GetPlayers() do
+                    if player.Character and theonern:IsDescendantOf(player.Character) then
+                        return true
+                    end
+                end
+            end
+            return false
+        end
+
+        local function udfr(fbtingy)
+            theonern = fbtingy
+            local id = tostring(fbtingy:GetDebugId())
+            posCache[id] = fbtingy.Position
+        end
+
+        workspace.DescendantAdded:Connect(function(d)
+            if isFootball(d) then
+                udfr(d)
+                ifsm1gotfb = false
+            end
+        end)
+
+        workspace.DescendantAdded:Connect(function(d)
+            if isFootball(d) then
+                d.AncestryChanged:Connect(function()
+                    if d.Parent and d.Parent:IsA('Model') and game.Players:GetPlayerFromCharacter(d.Parent) then
+                        ifsm1gotfb = true
+                    elseif d.Parent == workspace or d.Parent == nil then
+                        ifsm1gotfb = false
+                    end
+                end)
+            end
+        end)
+
+        workspace.DescendantRemoving:Connect(function(d)
+            if d == theonern then
+                theonern = nil
+                ifsm1gotfb = false
+            end
+        end)
+
+        for _, d in next, workspace:GetDescendants() do
+            if isFootball(d) then
+                udfr(d)
+                if d.Parent and d.Parent:IsA('Model') and game.Players:GetPlayerFromCharacter(d.Parent) then
+                    ifsm1gotfb = true
+                end
+            end
+        end
+
+        local oind
+        oind = hookmetamethod(game, '__index', function(self, key)
+            if magnetEnabled and not checkcaller() and key == 'CFrame' and self == hrp and prvnt then
+                return og1
+            end
+            return oind(self, key)
+        end)
+
+        game:GetService('RunService').Heartbeat:Connect(function()
+            updateHitbox()
+            
+            if not magnetEnabled or not theonern or not theonern.Parent then 
+                ifsm1gotfb = false
+                return 
+            end
+            
+            ifsm1gotfb = ifsm1gotit()
+            
+            if ifsm1gotfb then
+                prvnt = false
+                return
+            end
+
+            local pos, old = fbpos(theonern)
+            local d0 = (hrp.Position - pos).Magnitude
+            if d0 > magnetDistance then return end
+
+            local vel = pos - old
+            local int1
+            
+            local pingMult = getPingMultiplier()
+            local baseDist = 8
+
+            if vel.Magnitude > 0.1 then
+                int1 = pos + (vel.Unit * baseDist * pingMult)
+            else
+                int1 = pos + Vector3.new(5, 0, 5) * pingMult
+            end
+
+            int1 = Vector3.new(int1.X, math.max(int1.Y, pos.Y), int1.Z)
+
+            og1 = hrp.CFrame
+            prvnt = true
+            hrp.CFrame = CFrame.new(int1)
+            game:GetService('RunService').RenderStepped:Wait()
+            hrp.CFrame = og1
+            prvnt = false
+        end)
+
+        plr.CharacterAdded:Connect(function(c2)
+            hrp = c2:WaitForChild('HumanoidRootPart')
+            prvnt = false
+            posCache = {}
+            removeHitbox()
+        end)
+
+        local MagnetSection = MainTab:CreateSection("Magnets")
+
+        MainTab:CreateToggle({
+            Name = "Desync Mags",
+            CurrentValue = false,
+            Flag = "FootballMagnet",
+            Callback = function(Value)
+                magnetEnabled = Value
+                if not Value then
+                    prvnt = false
+                    removeHitbox()
+                end
+            end,
+        })
+        
+        MainTab:CreateSlider({
+            Name = "Magnet Distance",
+            Range = {0, 120},
+            Increment = 1,
+            CurrentValue = 120,
+            Flag = "FootballDistance",
+            Callback = function(Value)
+                magnetDistance = Value
+            end,
+        })
+        
+        MainTab:CreateToggle({
+            Name = "Show Hitbox",
+            CurrentValue = false,
+            Flag = "ShowHitbox",
+            Callback = function(Value)
+                showHitbox = Value
+                if not Value then
+                    removeHitbox()
+                end
+            end,
+        })
+    end
+
+    local LegitSection = MainTab:CreateSection("Legit Pull Vector")
+    
+    MainTab:CreateToggle({
+        Name = "Legit Pull Vector",
+        CurrentValue = false,
+        Flag = "LegitPull",
+        Callback = function(Value)
+            smoothPullEnabled = Value
+            
+            if mobileInputMethod == "Buttons" or mobileInputMethod == "Both" then
+                legPullButton.Visible = Value
+            end
+        end,
+    })
+    
+    MainTab:CreateSlider({
+        Name = "Vector Smoothing",
+        Range = {0.01, 1},
+        Increment = 0.01,
+        CurrentValue = 0.20,
+        Flag = "Smoothness",
+        Callback = function(Value)
+            magnetSmoothness = Value
+        end,
+    })
+    
+    local PullSection = MainTab:CreateSection("Pull Vector")
+    
+    MainTab:CreateToggle({
+        Name = "Pull Vector",
+        CurrentValue = false,
+        Flag = "PullVector",
+        Callback = function(Value)
+            pullVectorEnabled = Value
+            
+            if mobileInputMethod == "Buttons" or mobileInputMethod == "Both" then
+                pullButton.Visible = Value
+            end
+        end,
+    })
+    
+    MainTab:CreateSlider({
+        Name = "Offset Distance",
+        Range = {0, 30},
+        Increment = 1,
+        CurrentValue = 15,
+        Flag = "Offset",
+        Callback = function(Value)
+            offsetDistance = Value
+        end,
+    })
+    
+    MainTab:CreateSlider({
+        Name = "Max Pull Distance",
+        Range = {1, 100},
+        Increment = 1,
+        CurrentValue = 35,
+        Flag = "MaxDist",
+        Callback = function(Value)
+            maxPullDistance = Value
+        end,
+    })
+
+    local PlayerTab = Window:CreateTab("👤 Player", nil)
+    
+    local StaminaSection = PlayerTab:CreateSection("Stamina")
+
+    PlayerTab:CreateToggle({
+        Name = "Infinite Stamina",
+        CurrentValue = false,
+        Flag = "StaminaDepletion",
+        Callback = function(enabled)
+            staminaDepletionEnabled = enabled
+            
+            if enabled then
+                spawn(function()
+                    while staminaDepletionEnabled do
+                        task.wait()
+                        if mechMod then
+                            mechMod.Stamina = 100
+                        end
+                    end
+                end)
+            end
+        end,
+    })
+
+    local SpeedSection = PlayerTab:CreateSection("WalkSpeed")
+    
+    PlayerTab:CreateToggle({
+        Name = "WalkSpeed",
+        CurrentValue = false,
+        Flag = "WalkSpeed",
+        Callback = function(value)
+            walkSpeedEnabled = value
+            
+            if walkSpeedConnection then
+                walkSpeedConnection:Disconnect()
+                walkSpeedConnection = nil
+            end
+            
+            local function setSpeed()
+                local humanoid = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+                if humanoid then
+                    humanoid.WalkSpeed = walkSpeedEnabled and customWalkSpeed or 16
+                end
+            end
+            
+            if value then
+                setSpeed()
+                local humanoid = plr.Character:FindFirstChildOfClass("Humanoid")
+                if humanoid then
+                    walkSpeedConnection = humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(setSpeed)
+                end
+            else
+                setSpeed()
+            end
+        end,
+    })
+    
+    PlayerTab:CreateSlider({
+        Name = "Custom WalkSpeed",
+        Range = {16, 35},
+        Increment = 1,
+        CurrentValue = 25,
+        Flag = "WSValue",
+        Callback = function(Value)
+            customWalkSpeed = Value
+            if walkSpeedEnabled then
+                local humanoid = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+                if humanoid then
+                    humanoid.WalkSpeed = Value
+                end
+            end
+        end,
+    })
+    
+    local JumpSection = PlayerTab:CreateSection("JumpPower")
+    
+    PlayerTab:CreateToggle({
+        Name = "JumpPower",
+        CurrentValue = false,
+        Flag = "JumpPower",
+        Callback = function(value)
+            jumpPowerEnabled = value
+            if value then
+                if jumpConnection then jumpConnection:Disconnect() end
+                jumpConnection = humanoid.Jumping:Connect(function()
+                    if jumpPowerEnabled and humanoidRootPart then
+                        local jumpVelocity = Vector3.new(0, customJumpPower, 0)
+                        humanoidRootPart.Velocity = Vector3.new(humanoidRootPart.Velocity.X, 0, humanoidRootPart.Velocity.Z) + jumpVelocity
+                    end
+                end)
+            else
+                if jumpConnection then jumpConnection:Disconnect() end
+                jumpConnection = nil
+            end
+        end,
+    })
+    
+    PlayerTab:CreateSlider({
+        Name = "Custom JumpPower",
+        Range = {10, 200},
+        Increment = 5,
+        CurrentValue = 50,
+        Flag = "JPValue",
+        Callback = function(Value)
+            customJumpPower = Value
+        end,
+    })
+    
+    local BoostSection = PlayerTab:CreateSection("Jump Boost")
+    
+    PlayerTab:CreateToggle({
+        Name = "Jump Boost",
+        CurrentValue = false,
+        Flag = "JumpBoost",
+        Callback = function(value)
+            jumpBoostEnabled = value
+            if value then
+                if plr.Character then
+                    setupJumpBoost(plr.Character)
+                end
+            else
+                ConnectionManager:Remove("JumpBoostTouch")
+            end
+        end
+    })
+    
+    PlayerTab:CreateToggle({
+        Name = "Always Boost Mode",
+        CurrentValue = false,
+        Flag = "BoostMode",
+        Callback = function(Value)
+            jumpBoostTradeMode = Value
+        end
+    })
+    
+    PlayerTab:CreateSlider({
+        Name = "Boost Force",
+        Range = {10, 100},
+        Increment = 2,
+        CurrentValue = 32,
+        Flag = "BoostForce",
+        Callback = function(Value)
+            BOOST_FORCE_Y = Value
+        end,
+    })
+    
+    local DiveSection = PlayerTab:CreateSection("Dive Boost")
+    
+    PlayerTab:CreateToggle({
+        Name = "Dive Boost",
+        CurrentValue = false,
+        Flag = "DiveBoost",
+        Callback = function(value)
+            diveBoostEnabled = value
+            
+            if value then
+                updateDivePower()
+            end
+        end,
+    })
+    
+    PlayerTab:CreateSlider({
+        Name = "Dive Boost Power",
+        Range = {2.2, 10},
+        Increment = 0.1,
+        CurrentValue = 2,
+        Flag = "DivePower",
+        Callback = function(Value)
+            diveBoostPower = Value
+        end,
+    })
+    
+    local AutoSection = PlayerTab:CreateSection("Auto Rush")
+    
+    PlayerTab:CreateToggle({
+        Name = "Auto Follow Ball Carrier",
+        CurrentValue = false,
+        Flag = "AutoFollow",
+        Callback = function(enabled)
+            autoFollowBallCarrierEnabled = enabled
+
+            if autoFollowConnection then
+                autoFollowConnection:Disconnect()
+                autoFollowConnection = nil
+            end
+
+            if enabled then
+                autoFollowConnection = RunService.Heartbeat:Connect(function()
+                    local ballCarrier = getBallCarrier()
+                    if ballCarrier and ballCarrier.Character and humanoidRootPart and humanoid then
+                        local myTeam = getPlayerTeam(plr)
+                        local carrierTeam = getPlayerTeam(ballCarrier)
+                        
+                        if myTeam and carrierTeam and myTeam ~= carrierTeam then
+                            local carrierRoot = ballCarrier.Character:FindFirstChild("HumanoidRootPart")
+                            if carrierRoot then
+                                local carrierVelocity = carrierRoot.Velocity
+                                local distance = (carrierRoot.Position - humanoidRootPart.Position).Magnitude
+                                local timeToReach = distance / (humanoid.WalkSpeed or 16)
+                                local predictedPosition = carrierRoot.Position + (carrierVelocity * timeToReach)
+                                local direction = predictedPosition - humanoidRootPart.Position
+                                humanoid:MoveTo(humanoidRootPart.Position + direction * math.clamp(autoFollowBlatancy, 0, 1))
+                            end
+                        end
+                    end
+                end)
+            end
+        end,
+    })
+    
+    PlayerTab:CreateSlider({
+        Name = "Follow Blatancy",
+        Range = {0, 1},
+        Increment = 0.05,
+        CurrentValue = 0.5,
+        Flag = "Blatancy",
+        Callback = function(Value)
+            autoFollowBlatancy = Value
+        end,
+    })
+    
+    local HitboxTab = Window:CreateTab("📦 Hitbox", nil)
+    
+    local BigheadSection = HitboxTab:CreateSection("BigHead")
+    
+    HitboxTab:CreateToggle({
+        Name = "Bighead Collision",
+        CurrentValue = false,
+        Flag = "Bighead",
+        Callback = function(value)
+            bigheadEnabled = value
+    
+            if value then
+                if bigheadConnection then bigheadConnection:Disconnect() end
+                bigheadConnection = RunService.RenderStepped:Connect(function()
+                    for _, player in pairs(Players:GetPlayers()) do
+                        if player ~= plr then
+                            local character = player.Character
+                            if character then
+                                local head = character:FindFirstChild("Head")
+                                if head and head:IsA("BasePart") then
+                                    head.Size = Vector3.new(bigheadSize, bigheadSize, bigheadSize)
+                                    head.Transparency = bigheadTransparency
+                                    head.CanCollide = true
+                                    local face = head:FindFirstChild("face")
+                                    if face then face:Destroy() end
+                                end
+                            end
+                        end
+                    end
+                end)
+            else
+                if bigheadConnection then bigheadConnection:Disconnect() bigheadConnection = nil end
+                for _, player in pairs(Players:GetPlayers()) do
+                    if player ~= plr then
+                        local character = player.Character
+                        if character then
+                            local head = character:FindFirstChild("Head")
+                            if head and head:IsA("BasePart") then
+                                head.Size = defaultHeadSize
+                                head.Transparency = defaultHeadTransparency
+                                head.CanCollide = false
+                            end
+                        end
+                    end
+                end
+            end
+        end,
+    })
+    
+    HitboxTab:CreateSlider({
+        Name = "Head Size",
+        Range = {1, 10},
+        Increment = 1,
+        CurrentValue = 1,
+        Flag = "HeadSize",
+        Callback = function(Value)
+            bigheadSize = Value
+        end,
+    })
+    
+    local TackleSection = HitboxTab:CreateSection("Tackle Reach")
+    
+    HitboxTab:CreateToggle({
+        Name = "Tackle Reach",
+        CurrentValue = false,
+        Flag = "TackleReach",
+        Callback = function(enabled)
+            tackleReachEnabled = enabled
+    
+            if tackleReachConnection then
+                tackleReachConnection:Disconnect()
+            end
+    
+            if enabled then
+                tackleReachConnection = RunService.Heartbeat:Connect(function()
+                    for _, targetPlayer in ipairs(Players:GetPlayers()) do
+                        if targetPlayer ~= plr and targetPlayer.Character then
+                            for _, desc in ipairs(targetPlayer.Character:GetDescendants()) do
+                                if desc.Name == "FootballGrip" then
+                                    local hitbox
+                                    local gameId = plr:FindFirstChild("Replicated") and plr.Replicated:FindFirstChild("GameID") and plr.Replicated.GameID.Value
+    
+                                    if gameId then
+                                        local gameFolder = nil
+    
+                                        if Workspace:FindFirstChild("Games") then
+                                            gameFolder = Workspace.Games:FindFirstChild(gameId)
+                                        end
+    
+                                        if not gameFolder and Workspace:FindFirstChild("MiniGames") then
+                                            gameFolder = Workspace.MiniGames:FindFirstChild(gameId)
+                                        end
+    
+                                        if gameFolder then
+                                            local replicated = gameFolder:FindFirstChild("Replicated")
+                                            if replicated then
+                                                local hitboxesFolder = replicated:FindFirstChild("Hitboxes")
+                                                if hitboxesFolder then
+                                                    hitbox = hitboxesFolder:FindFirstChild(targetPlayer.Name)
+                                                end
+                                            end
+                                        end
+                                    end
+    
+                                    if hitbox and humanoidRootPart then
+                                        tackleReachDistance = tonumber(tackleReachDistance) or 1
+                                        local distance = (hitbox.Position - humanoidRootPart.Position).Magnitude
+                                        if distance <= tackleReachDistance then
+                                            hitbox.Position = humanoidRootPart.Position
+                                            task.wait(0.1)
+                                            hitbox.Position = targetPlayer.Character:FindFirstChild("HumanoidRootPart").Position
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end)
+            end
+        end,
+    })
+    
+    HitboxTab:CreateSlider({
+        Name = "Reach Distance",
+        Range = {1, 10},
+        Increment = 1,
+        CurrentValue = 5,
+        Flag = "TackleDistance",
+        Callback = function(Value)
+            tackleReachDistance = Value
+        end,
+    })
+    
+    local PlayerHitboxSection = HitboxTab:CreateSection("Player Hitbox")
+    
+    HitboxTab:CreateToggle({
+        Name = "Player Hitbox Expander",
+        CurrentValue = false,
+        Flag = "PlayerHitbox",
+        Callback = function(enabled)
+            playerHitboxEnabled = enabled
+
+            if playerHitboxConnection then
+                playerHitboxConnection:Disconnect()
+                playerHitboxConnection = nil
+            end
+
+            if enabled then
+                playerHitboxConnection = RunService.RenderStepped:Connect(function()
+                    local gamesFolder = workspace:FindFirstChild("Games")
+                    if gamesFolder then
+                        local currentGame = gamesFolder:GetChildren()[1]
+                        if currentGame then
+                            local hitboxesFolder = currentGame.Replicated:FindFirstChild("Hitboxes")
+                            if hitboxesFolder then
+                                for _, targetPlayer in ipairs(Players:GetPlayers()) do
+                                    if targetPlayer ~= plr then
+                                        local playerHitbox = hitboxesFolder:FindFirstChild(targetPlayer.Name)
+                                        if playerHitbox and playerHitbox:IsA("BasePart") then
+                                            playerHitbox.Size = Vector3.new(playerHitboxSize, playerHitboxSize, playerHitboxSize)
+                                            playerHitbox.Transparency = 0.7
+                                            playerHitbox.CanCollide = false
+                                            playerHitbox.Material = Enum.Material.Neon
+                                            playerHitbox.Color = Color3.fromRGB(255, 0, 0)
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end)
+            else
+                local gamesFolder = workspace:FindFirstChild("Games")
+                if gamesFolder then
+                    local currentGame = gamesFolder:GetChildren()[1]
+                    if currentGame then
+                        local hitboxesFolder = currentGame.Replicated:FindFirstChild("Hitboxes")
+                        if hitboxesFolder then
+                            for _, targetPlayer in ipairs(Players:GetPlayers()) do
+                                if targetPlayer ~= plr then
+                                    local playerHitbox = hitboxesFolder:FindFirstChild(targetPlayer.Name)
+                                    if playerHitbox and playerHitbox:IsA("BasePart") then
+                                        playerHitbox.Size = Vector3.new(2, 2, 1)
+                                        playerHitbox.Transparency = 1
+                                        playerHitbox.CanCollide = false
+                                        playerHitbox.Material = Enum.Material.Plastic
+                                        playerHitbox.Color = Color3.fromRGB(255, 255, 255)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end,
+    })
+
+    HitboxTab:CreateSlider({
+        Name = "Hitbox Size",
+        Range = {2, 50},
+        Increment = 1,
+        CurrentValue = 5,
+        Flag = "HitboxSize",
+        Callback = function(Value)
+            playerHitboxSize = Value
+        end,
+    })
+
+    print("Kali Hub Mobile loaded (register fixed)")
+else
+    -- Desktop Linoria version
+    print("Desktop version - loading Linoria UI")
+    local repo = 'https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/'
+
+    local Library = loadstring(game:HttpGet(repo .. 'Library.lua'))()
+    local ThemeManager = loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
+    local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
+
+    local Players = game:GetService("Players")
+    local TweenService = game:GetService("TweenService")
+    local UserInputService = game:GetService("UserInputService")
+    local RunService = game:GetService("RunService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local Workspace = game:GetService("Workspace")
+    local plr = Players.LocalPlayer
+
+    getgenv().SecureMode = true
+
+    local mechMod = ReplicatedStorage:FindFirstChild("Assets") 
+        and ReplicatedStorage.Assets:FindFirstChild("Modules") 
+        and ReplicatedStorage.Assets.Modules:FindFirstChild("Client") 
+        and ReplicatedStorage.Assets.Modules.Client:FindFirstChild("Mechanics")
+    
+    if mechMod then
+        mechMod = require(mechMod)
+    end
+
+    local ConnectionManager = {}
+    ConnectionManager.connections = {}
+
+    function ConnectionManager:Add(name, connection)
+        if self.connections[name] then
+            self.connections[name]:Disconnect()
+        end
+        self.connections[name] = connection
+    end
+
+    function ConnectionManager:Remove(name)
+        if self.connections[name] then
+            self.connections[name]:Disconnect()
+            self.connections[name] = nil
+        end
+    end
+
+    function ConnectionManager:CleanupAll()
+        for name, conn in pairs(self.connections) do
+            if conn then
+                conn:Disconnect()
+            end
+        end
+        self.connections = {}
+    end
+
+    -- Core variables in a table to reduce local count
+    local cfg = {
+        pullVectorEnabled = false,
+        smoothPullEnabled = false,
+        isPullingBall = false,
+        isSmoothPulling = false,
+        flyEnabled = false,
+        isFlying = false,
+        walkSpeedEnabled = false,
+        teleportForwardEnabled = false,
+        kickingAimbotEnabled = false,
+        jumpPowerEnabled = false,
+        bigheadEnabled = false,
+        tackleReachEnabled = false,
+        playerHitboxEnabled = false,
+        staminaDepletionEnabled = false,
+        autoFollowBallCarrierEnabled = false,
+        jumpBoostEnabled = false,
+        jumpBoostTradeMode = false,
+        diveBoostEnabled = false,
+        CanBoost = true,
+        qbAimbotEnabled = false,
+        offsetDistance = 15,
+        magnetSmoothness = 0.15,
+        customWalkSpeed = 25,
+        flySpeed = 50,
+        customJumpPower = 50,
+        noJumpCooldown = false,
+        bigheadSize = 1,
+        bigheadTransparency = 0.5,
+        tackleReachDistance = 5,
+        playerHitboxSize = 5,
+        maxPullDistance = 100,
+        autoFollowBlatancy = 0.5,
+        forwardDist = 12,
+        ballMagnetKey = Enum.KeyCode.B,
+        magnetEnabled = false,
+        jumpBoostEnabled = false,
+        BOOST_FORCE_Y = 40,
+        stickyHeadEnabled = false,
+        stickyHeadKey = Enum.KeyCode.G,
+        stickyHeadRange = 20,
+        stickyHeadSmooth = 0.3,
+        qbAimbotEnabled = false,
+        ballMagnetRadius = 100,
+        showBallRadius = false,
+        ballRadiusColor = Color3.fromRGB(0, 200, 255),
+        BOOST_FORCE_Y = 32,
+        BALL_DETECTION_RADIUS = 10,
+        BOOST_COOLDOWN = 1,
+        diveBoostPower = 2.2,
+        infiniteStaminaEnabled = false
+    }
+
+    local character = plr.Character or plr.CharacterAdded:Wait()
+    local humanoidRootPart = character:WaitForChild("HumanoidRootPart")
+    local humanoid = character:WaitForChild("Humanoid")
+    local head = character:WaitForChild("Head")
+    local defaultHeadSize = head.Size
+    local defaultHeadTransparency = head.Transparency
+
+    local function onCharacterAdded(char)
+        character = char
+        humanoidRootPart = char:WaitForChild("HumanoidRootPart")
+        humanoid = char:WaitForChild("Humanoid")
+        head = char:WaitForChild("Head")
+        defaultHeadSize = head.Size
+        defaultHeadTransparency = head.Transparency
+    end
+
+    ConnectionManager:Add("CharacterAdded", plr.CharacterAdded:Connect(onCharacterAdded))
+
+    local function getFootball()
+        -- Older finder that worked better
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("BasePart") and (obj.Name == "Football" or obj.Name:find("Football")) and obj.Size.Magnitude < 7 then
+                local parent = obj.Parent
+                if parent and not parent:FindFirstChildOfClass("Humanoid") then
+                    return obj
+                end
+            end
+        end
+        local games = Workspace:FindFirstChild("Games")
+        if games then
+            for _, g in ipairs(games:GetChildren()) do
+                local rep = g:FindFirstChild("Replicated")
+                if rep then
+                    for _, item in ipairs(rep:GetChildren()) do
+                        if item:IsA("BasePart") and item.Name:find("Football") then
+                            return item
+                        end
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function getBallCarrier()
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= plr and player.Character then
+                local football = player.Character:FindFirstChild("Football")
+                if football then
+                    return player
+                end
+            end
+        end
+        return nil
+    end
+
+    local function teleportToBall()
+        local ball = getFootball()
+        if not ball or not humanoidRootPart then return end
+        local dist = (ball.Position - humanoidRootPart.Position).Magnitude
+        if dist > 250 then return end
+
+        local vel = ball.AssemblyLinearVelocity or ball.Velocity or Vector3.zero
+        local offset = vel.Magnitude > 1 and vel.Unit * 8 or Vector3.new(0, 0, 0)
+        local target = ball.Position + offset + Vector3.new(0, 1.2, 0)
+
+        humanoidRootPart.CFrame = CFrame.new(target, target + (ball.Position - target).Unit)
+        humanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+        humanoidRootPart.AssemblyAngularVelocity = Vector3.zero
+    end
+
+    local function smoothTeleportToBall()
+        local ball = getFootball()
+        if not ball or not humanoidRootPart then return end
+        local dist = (ball.Position - humanoidRootPart.Position).Magnitude
+        if dist > 250 then return end
+
+        local vel = ball.AssemblyLinearVelocity or ball.Velocity or Vector3.zero
+        local offset = vel.Magnitude > 1 and vel.Unit * 6 or Vector3.new(0, 0, 0)
+        local target = ball.Position + offset + Vector3.new(0, 1.2, 0)
+        local look = (ball.Position - humanoidRootPart.Position).Unit
+
+        -- Scale the lerp by the slider so 0.01 is actually slow
+        local lerpAmount = math.clamp(cfg.magnetSmoothness, 0.005, 1) * 0.35
+        humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(CFrame.new(target, target + look), lerpAmount)
+
+        local pullVel = (target - humanoidRootPart.Position).Unit * (18 * cfg.magnetSmoothness + 4)
+        humanoidRootPart.AssemblyLinearVelocity = pullVel
+    end
+
+    RunService.Heartbeat:Connect(function()
+        if cfg.isPullingBall and cfg.pullVectorEnabled then
+            teleportToBall()
+        end
+        if cfg.isSmoothPulling and cfg.smoothPullEnabled then
+            smoothTeleportToBall()
+        end
+    end)
+
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if gameProcessed then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or
+            (input.UserInputType == Enum.UserInputType.Gamepad1 and input.KeyCode == Enum.KeyCode.ButtonR2) then
+            if cfg.pullVectorEnabled then
+                cfg.isPullingBall = true
+                local ball = getFootball()
+                print("Pull started | Ball found:", ball ~= nil)
+                spawn(function()
+                    while cfg.isPullingBall do
+                        teleportToBall()
+                        task.wait(0.03)
+                    end
+                end)
+            end
+            if cfg.smoothPullEnabled then
+                cfg.isSmoothPulling = true
+                spawn(function()
+                    while cfg.isSmoothPulling do
+                        smoothTeleportToBall()
+                        task.wait(0.01)
+                    end
+                end)
+            end
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or
+            (input.UserInputType == Enum.UserInputType.Gamepad1 and input.KeyCode == Enum.KeyCode.ButtonR2) then
+            cfg.isPullingBall = false
+            cfg.isSmoothPulling = false
+        end
+    end)
+
+    local Window = Library:CreateWindow({
+        Title = 'Midnight.cc',
+        Center = true,
+        AutoShow = true,
+        TabPadding = 8,
+        MenuFadeTime = 0.2
+    })
+
+    local Tabs = {
+        Main = Window:AddTab('Main'),
+        Player = Window:AddTab('Player'),
+        Hitbox = Window:AddTab('Hitbox'),
+        Automatic = Window:AddTab('Automatic'),
+        World = Window:AddTab('World'),
+        ['UI Settings'] = Window:AddTab('UI Settings'),
+    }
+
+    local LegitPullGroup = Tabs.Main:AddLeftGroupbox('Legit Pull Vector')
+
+    LegitPullGroup:AddToggle('SmoothPull', {
+        Text = 'Legit Pull Vector (M1)',
+        Default = false,
+        Tooltip = 'Smoothly pulls you to the football',
+        Callback = function(value)
+            cfg.smoothPullEnabled = value
+        end
+    })
+
+    LegitPullGroup:AddSlider('MagnetSmoothness', {
+        Text = 'Vector Smoothing',
+        Default = 0.08,
+        Min = 0.005,
+        Max = 0.5,
+        Rounding = 3,
+        Compact = false,
+        Tooltip = 'Lower = slower / smoother',
+        Callback = function(value)
+            cfg.magnetSmoothness = value
+        end
+    })
+
+    local PullVectorGroup = Tabs.Main:AddRightGroupbox('Pull Vector')
+
+    PullVectorGroup:AddToggle('PullVector', {
+        Text = 'Pull Vector (M1)',
+        Default = false,
+        Tooltip = 'Instantly teleports you to the football',
+        Callback = function(value)
+            cfg.pullVectorEnabled = value
+        end
+    })
+
+    PullVectorGroup:AddSlider('OffsetDistance', {
+        Text = 'Offset Distance',
+        Default = 15,
+        Min = 0,
+        Max = 30,
+        Rounding = 0,
+        Compact = false,
+        Tooltip = 'Distance in front of the ball',
+        Callback = function(value)
+            cfg.offsetDistance = value
+        end
+    })
+
+    PullVectorGroup:AddSlider('MaxPullDistance', {
+        Text = 'Max Pull Distance',
+        Default = 100,
+        Min = 1,
+        Max = 200,
+        Rounding = 0,
+        Compact = false,
+        Tooltip = 'Maximum distance to pull from',
+        Callback = function(value)
+            cfg.maxPullDistance = value
+        end
+    })
+
+    local StaminaGroup = Tabs.Player:AddRightGroupbox('Stamina')
+
+    StaminaGroup:AddToggle('InfiniteStamina', {
+        Text = 'Infinite Stamina',
+        Default = false,
+        Tooltip = 'Sets stamina to 100',
+        Callback = function(value)
+            cfg.infiniteStaminaEnabled = value
+            if value then
+                task.spawn(function()
+                    while cfg.infiniteStaminaEnabled do
+                        task.wait(0.1)
+                        if mechMod then
+                            pcall(function() mechMod.Stamina = 100 end)
+                        end
+                    end
+                end)
+            end
+        end
+    })
+
+    -- Tackle reach widget
+    local tackleWidget = Instance.new("ScreenGui")
+    tackleWidget.Name = "TackleWidget"
+    tackleWidget.ResetOnSpawn = false
+    tackleWidget.Parent = plr:WaitForChild("PlayerGui")
+
+    local widgetFrame = Instance.new("Frame")
+    widgetFrame.Size = UDim2.new(0, 140, 0, 36)
+    widgetFrame.Position = UDim2.new(1, -160, 0.5, -18)
+    widgetFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    widgetFrame.BorderSizePixel = 0
+    widgetFrame.Visible = false
+    widgetFrame.Parent = tackleWidget
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = widgetFrame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(0, 200, 255)
+    stroke.Thickness = 1.5
+    stroke.Parent = widgetFrame
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = "Tackle Reach"
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextSize = 14
+    label.Font = Enum.Font.GothamBold
+    label.Parent = widgetFrame
+
+    local function updateTackleWidget()
+        widgetFrame.Visible = cfg.tackleReachEnabled
+    end
+
+    local TackleReachGroup = Tabs.Hitbox:AddLeftGroupbox('Tackle Reach')
+
+    TackleReachGroup:AddToggle('TackleReachToggle', {
+        Text = 'Tackle Reach',
+        Default = false,
+        Tooltip = 'Old tackle reach',
+        Callback = function(enabled)
+            cfg.tackleReachEnabled = enabled
+            updateTackleWidget()
+
+            if enabled then
+                task.spawn(function()
+                    while cfg.tackleReachEnabled do
+                        task.wait(0.05)
+                        for _, targetPlayer in ipairs(Players:GetPlayers()) do
+                            if targetPlayer ~= plr and targetPlayer.Character then
+                                local gameId = plr:FindFirstChild("Replicated") and plr.Replicated:FindFirstChild("GameID") and plr.Replicated.GameID.Value
+                                if gameId then
+                                    local gameFolder = Workspace:FindFirstChild("Games") and Workspace.Games:FindFirstChild(gameId)
+                                    if not gameFolder then
+                                        gameFolder = Workspace:FindFirstChild("MiniGames") and Workspace.MiniGames:FindFirstChild(gameId)
+                                    end
+                                    if gameFolder then
+                                        local replicated = gameFolder:FindFirstChild("Replicated")
+                                        if replicated then
+                                            local hitboxesFolder = replicated:FindFirstChild("Hitboxes")
+                                            if hitboxesFolder then
+                                                local hitbox = hitboxesFolder:FindFirstChild(targetPlayer.Name)
+                                                if hitbox and humanoidRootPart then
+                                                    local distance = (hitbox.Position - humanoidRootPart.Position).Magnitude
+                                                    if distance <= cfg.tackleReachDistance then
+                                                        hitbox.Position = humanoidRootPart.Position
+                                                        task.wait(0.1)
+                                                        local thrp = targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+                                                        if thrp then
+                                                            hitbox.Position = thrp.Position
+                                                        end
+                                                    end
+                                                end
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end)
+            end
+        end
+    }):AddKeyPicker('TackleKey', {
+        Default = 'T',
+        Text = 'Toggle Tackle',
+        NoUI = false,
+        Callback = function() end
+    })
+
+    TackleReachGroup:AddSlider('TackleReachDistance', {
+        Text = 'Reach Distance',
+        Default = 5,
+        Min = 1,
+        Max = 15,
+        Rounding = 1,
+        Compact = false,
+        Callback = function(value)
+            cfg.tackleReachDistance = value
+        end
+    })
+
+    -- Added features
+    local BigHeadGroup = Tabs.Player:AddRightGroupbox('BigHead')
+    BigHeadGroup:AddToggle('Bighead', {
+        Text = 'Bighead',
+        Default = false,
+        Callback = function(v)
+            cfg.bigheadEnabled = v
+            if not v then
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= plr and p.Character then
+                        local hd = p.Character:FindFirstChild("Head")
+                        if hd then hd.Size = Vector3.new(1,1,1) hd.Transparency = 0 hd.CanCollide = false end
+                    end
+                end
+            end
+        end
+    })
+    BigHeadGroup:AddSlider('BigSize', { Text = 'Platform Size', Default = 6, Min = 2, Max = 15, Rounding = 1, Callback = function(v) cfg.bigheadSize = v end })
+
+    local WalkGroup = Tabs.Player:AddLeftGroupbox('WalkSpeed')
+    WalkGroup:AddToggle('Walk', { Text = 'WalkSpeed', Default = false, Callback = function(v) cfg.walkSpeedEnabled = v end })
+    WalkGroup:AddSlider('WS', { Text = 'Speed', Default = 22, Min = 16, Max = 35, Rounding = 1, Callback = function(v) cfg.customWalkSpeed = v end })
+
+    local JumpGroup = Tabs.Player:AddLeftGroupbox('Jump')
+    JumpGroup:AddToggle('Jump', { Text = 'Jump Power', Default = false, Callback = function(v) cfg.jumpPowerEnabled = v end })
+    JumpGroup:AddSlider('JP', { Text = 'Jump Power', Default = 50, Min = 20, Max = 120, Rounding = 1, Callback = function(v) cfg.customJumpPower = v end })
+    JumpGroup:AddToggle('NoJumpCD', {
+        Text = 'No Jump Cooldown',
+        Default = false,
+        Callback = function(v)
+            cfg.noJumpCooldown = v
+        end
+    })
+
+    local DiveGroup = Tabs.Player:AddRightGroupbox('Dive')
+    DiveGroup:AddToggle('Dive', { Text = 'Dive Boost', Default = false, Callback = function(v) cfg.diveBoostEnabled = v end })
+    DiveGroup:AddSlider('DP', { Text = 'Dive Power', Default = 4, Min = 1, Max = 12, Rounding = 1, Callback = function(v) cfg.diveBoostPower = v end })
+
+    local WorldGroup = Tabs.World:AddLeftGroupbox('World')
+    WorldGroup:AddDropdown('Sky', {
+        Values = {'Default', 'Galaxy', 'Night', 'Sunset', 'Snow'},
+        Default = 1,
+        Multi = false,
+        Text = 'Sky Changer',
+        Callback = function(v)
+            local Lighting = game:GetService("Lighting")
+            local sky = Lighting:FindFirstChildOfClass("Sky")
+            if not sky then
+                sky = Instance.new("Sky", Lighting)
+            end
+            if v == "Galaxy" then
+                sky.SkyboxBk = "rbxassetid://159454299"
+                sky.SkyboxDn = "rbxassetid://159454296"
+                sky.SkyboxFt = "rbxassetid://159454293"
+                sky.SkyboxLf = "rbxassetid://159454286"
+                sky.SkyboxRt = "rbxassetid://159454300"
+                sky.SkyboxUp = "rbxassetid://159454288"
+            elseif v == "Night" then
+                sky.SkyboxBk = "rbxassetid://12064107"
+                sky.SkyboxDn = "rbxassetid://12064152"
+                sky.SkyboxFt = "rbxassetid://12064121"
+                sky.SkyboxLf = "rbxassetid://12063984"
+                sky.SkyboxRt = "rbxassetid://12064115"
+                sky.SkyboxUp = "rbxassetid://12064131"
+            elseif v == "Sunset" then
+                sky.SkyboxBk = "rbxassetid://271042516"
+                sky.SkyboxDn = "rbxassetid://271077243"
+                sky.SkyboxFt = "rbxassetid://271042556"
+                sky.SkyboxLf = "rbxassetid://271042310"
+                sky.SkyboxRt = "rbxassetid://271042467"
+                sky.SkyboxUp = "rbxassetid://271077958"
+            elseif v == "Snow" then
+                -- Simple white sky
+                sky.SkyboxBk = "rbxassetid://6444884337"
+                sky.SkyboxDn = "rbxassetid://6444884337"
+                sky.SkyboxFt = "rbxassetid://6444884337"
+                sky.SkyboxLf = "rbxassetid://6444884337"
+                sky.SkyboxRt = "rbxassetid://6444884337"
+                sky.SkyboxUp = "rbxassetid://6444884337"
+                Lighting.FogColor = Color3.fromRGB(220, 220, 230)
+                Lighting.FogEnd = 200
+                -- Snowflakes
+                local snow = Workspace:FindFirstChild("SnowEffect")
+                if snow then snow:Destroy() end
+                snow = Instance.new("Part")
+                snow.Name = "SnowEffect"
+                snow.Anchored = true
+                snow.CanCollide = false
+                snow.Transparency = 1
+                snow.Size = Vector3.new(200, 1, 200)
+                snow.Position = (humanoidRootPart and humanoidRootPart.Position or Vector3.new(0, 50, 0)) + Vector3.new(0, 40, 0)
+                snow.Parent = Workspace
+                local emitter = Instance.new("ParticleEmitter")
+                emitter.Name = "Flakes"
+                emitter.Texture = "rbxassetid://241594419"
+                emitter.Rate = 300
+                emitter.Lifetime = NumberRange.new(5, 10)
+                emitter.Speed = NumberRange.new(3, 8)
+                emitter.SpreadAngle = Vector2.new(45, 45)
+                emitter.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0.2)})
+                emitter.Color = ColorSequence.new(Color3.new(1, 1, 1))
+                emitter.Transparency = NumberSequence.new(0.3)
+                emitter.Parent = snow
+                ConnectionManager:Add("SnowFollow", RunService.Heartbeat:Connect(function()
+                    if snow and snow.Parent and humanoidRootPart then
+                        snow.Position = humanoidRootPart.Position + Vector3.new(0, 35, 0)
+                    end
+                end))
+                print("Snow effect started")
+            else
+                local snow = Workspace:FindFirstChild("SnowEffect")
+                if snow then snow:Destroy() end
+                ConnectionManager:Remove("SnowFollow")
+                Lighting.FogEnd = 100000
+                sky:Destroy()
+            end
+        end
+    })
+    WorldGroup:AddToggle('Potato', {
+        Text = 'Potato Graphics',
+        Default = false,
+        Callback = function(v)
+            local Lighting = game:GetService("Lighting")
+            if v then
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+                Lighting.GlobalShadows = false
+                Lighting.FogEnd = 100
+                for _, p in ipairs(Workspace:GetDescendants()) do
+                    if p:IsA("ParticleEmitter") or p:IsA("Trail") or p:IsA("Beam") then
+                        p.Enabled = false
+                    end
+                end
+            else
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic
+                Lighting.GlobalShadows = true
+            end
+        end
+    })
+
+    local StickyGroup = Tabs.Player:AddRightGroupbox('Sticky Head')
+    StickyGroup:AddToggle('Sticky', {
+        Text = 'Sticky Head',
+        Default = false,
+        Callback = function(v)
+            cfg.stickyHeadEnabled = v
+            if not v then stickyHolding = false stickyTarget = nil end
+        end
+    })
+    StickyGroup:AddLabel('Hold Key'):AddKeyPicker('StickyKey', {
+        Default = 'G',
+        Text = 'Sticky',
+        NoUI = false,
+        Callback = function(key)
+            if typeof(key) == "EnumItem" then
+                cfg.stickyHeadKey = key
+            elseif typeof(key) == "string" then
+                cfg.stickyHeadKey = Enum.KeyCode[key] or Enum.KeyCode.G
+            end
+        end
+    })
+    StickyGroup:AddSlider('StickyRange', {
+        Text = 'Range (studs)',
+        Default = 20,
+        Min = 5,
+        Max = 60,
+        Rounding = 1,
+        Callback = function(v) cfg.stickyHeadRange = v end
+    })
+    StickyGroup:AddSlider('StickySmooth', {
+        Text = 'Smoothness',
+        Default = 0.3,
+        Min = 0.05,
+        Max = 1,
+        Rounding = 2,
+        Callback = function(v) cfg.stickyHeadSmooth = v end
+    })
+
+    local JumpBoostGroup = Tabs.Player:AddLeftGroupbox('Jump Boost')
+    JumpBoostGroup:AddToggle('JumpBoost', {
+        Text = 'Jump Boost (on heads)',
+        Default = false,
+        Callback = function(v)
+            cfg.jumpBoostEnabled = v
+        end
+    })
+    JumpBoostGroup:AddSlider('BoostForce', {
+        Text = 'Boost Force',
+        Default = 40,
+        Min = 15,
+        Max = 80,
+        Rounding = 1,
+        Callback = function(v)
+            cfg.BOOST_FORCE_Y = v
+        end
+    })
+
+    local MagnetGroup = Tabs.Main:AddRightGroupbox('Ball Magnet')
+    MagnetGroup:AddToggle('MagnetEnabled', {
+        Text = 'Desync Magnet',
+        Default = false,
+        Callback = function(v)
+            cfg.magnetEnabled = v
+            if not v then
+                magnetHolding = false
+                magnetBall = nil
+            end
+        end
+    })
+    MagnetGroup:AddLabel('Ball Magnet Key'):AddKeyPicker('BallMagnetKey', {
+        Default = 'B',
+        Text = 'Ball Magnet',
+        NoUI = false,
+        Callback = function(key)
+            if typeof(key) == "EnumItem" then
+                cfg.ballMagnetKey = key
+            elseif typeof(key) == "string" then
+                cfg.ballMagnetKey = Enum.KeyCode[key] or Enum.KeyCode.B
+            end
+        end
+    })
+    MagnetGroup:AddSlider('BallMagnetRadius', {
+        Text = 'Magnet Radius',
+        Default = 100,
+        Min = 10,
+        Max = 9999,
+        Rounding = 0,
+        Compact = false,
+        Callback = function(v)
+            cfg.ballMagnetRadius = v
+        end
+    })
+    MagnetGroup:AddToggle('ShowRadius', {
+        Text = 'Show Radius Circle',
+        Default = false,
+        Callback = function(v)
+            cfg.showBallRadius = v
+        end
+    }):AddColorPicker('RadiusColor', {
+        Default = Color3.fromRGB(0, 200, 255),
+        Title = 'Radius Color',
+        Callback = function(v)
+            cfg.ballRadiusColor = v
+        end
+    })
+
+    local magnetEnabled = false
+    local magnetBall = nil
+    local magnetHolding = false
+
+    local function applyJumpBoost(root)
+        local bv = Instance.new("BodyVelocity")
+        bv.Velocity = Vector3.new(0, cfg.BOOST_FORCE_Y or 40, 0)
+        bv.MaxForce = Vector3.new(0, math.huge, 0)
+        bv.P = 5000
+        bv.Parent = root
+        game:GetService("Debris"):AddItem(bv, 0.18)
+    end
+
+    local stickyHolding = false
+    local stickyTarget = nil
+
+    UserInputService.InputBegan:Connect(function(input, gp)
+        if gp then return end
+        if input.KeyCode == Enum.KeyCode.Space and cfg.jumpPowerEnabled and humanoidRootPart then
+            humanoidRootPart.AssemblyLinearVelocity = Vector3.new(humanoidRootPart.AssemblyLinearVelocity.X, cfg.customJumpPower, humanoidRootPart.AssemblyLinearVelocity.Z)
+        elseif input.KeyCode == Enum.KeyCode.V and humanoidRootPart then
+            local look = humanoidRootPart.CFrame.LookVector
+            local dist = cfg.forwardDist or 12
+            local forward = look * dist
+            humanoidRootPart.CFrame = humanoidRootPart.CFrame + Vector3.new(forward.X, 0, forward.Z)
+        elseif cfg.magnetEnabled and humanoidRootPart and (input.KeyCode == cfg.ballMagnetKey or (typeof(cfg.ballMagnetKey) == "string" and input.KeyCode.Name == cfg.ballMagnetKey)) then
+            local ball = getFootball()
+            if ball then
+                local dist = (ball.Position - humanoidRootPart.Position).Magnitude
+                if dist <= (cfg.ballMagnetRadius or 100) then
+                    magnetBall = ball
+                    magnetHolding = true
+                    print("Desync magnet: holding")
+                else
+                    print("Desync magnet: ball too far")
+                end
+            else
+                print("Desync magnet: no free ball")
+            end
+        elseif cfg.stickyHeadEnabled and (input.KeyCode == cfg.stickyHeadKey or (typeof(cfg.stickyHeadKey) == "string" and input.KeyCode.Name == cfg.stickyHeadKey)) then
+            stickyHolding = true
+            local closest, cd = nil, cfg.stickyHeadRange or 20
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= plr and p.Character then
+                    local hd = p.Character:FindFirstChild("Head")
+                    if hd then
+                        local d = (hd.Position - humanoidRootPart.Position).Magnitude
+                        if d < cd then
+                            closest = hd
+                            cd = d
+                        end
+                    end
+                end
+            end
+            stickyTarget = closest
+            if closest then print("Sticky: locked on") else print("Sticky: no head in range") end
+        elseif input.KeyCode == Enum.KeyCode.T then
+            local opt = Options and Options.TackleReachToggle
+            if opt then
+                opt:SetValue(not opt.Value)
+            else
+                cfg.tackleReachEnabled = not cfg.tackleReachEnabled
+                updateTackleWidget()
+            end
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.KeyCode == cfg.ballMagnetKey or (typeof(cfg.ballMagnetKey) == "string" and input.KeyCode.Name == cfg.ballMagnetKey) then
+            magnetHolding = false
+            magnetBall = nil
+        end
+        if input.KeyCode == cfg.stickyHeadKey or (typeof(cfg.stickyHeadKey) == "string" and input.KeyCode.Name == cfg.stickyHeadKey) then
+            stickyHolding = false
+            stickyTarget = nil
+        end
+    end)
+
+    -- Desync magnet (server sees you at the ball for a frame)
+    local ogCFrame = CFrame.new()
+    local prevent = false
+    local oldIndex
+    oldIndex = hookmetamethod(game, "__index", function(self, key)
+        if magnetHolding and not checkcaller() and key == "CFrame" and self == humanoidRootPart and prevent then
+            return ogCFrame
+        end
+        return oldIndex(self, key)
+    end)
+
+    RunService.Heartbeat:Connect(function()
+        if magnetHolding and magnetBall and magnetBall.Parent and humanoidRootPart then
+            local dist = (magnetBall.Position - humanoidRootPart.Position).Magnitude
+            if dist > (cfg.ballMagnetRadius or 100) then return end
+
+            ogCFrame = humanoidRootPart.CFrame
+            prevent = true
+            humanoidRootPart.CFrame = magnetBall.CFrame
+            RunService.RenderStepped:Wait()
+            humanoidRootPart.CFrame = ogCFrame
+            prevent = false
+        end
+    end)
+
+    RunService.Heartbeat:Connect(function()
+        -- Jump boost on head touch (works with bighead platform)
+        if cfg.jumpBoostEnabled and humanoidRootPart then
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= plr and p.Character then
+                    local hd = p.Character:FindFirstChild("Head")
+                    if hd then
+                        local headSize = hd.Size.Magnitude
+                        local reach = math.max(4, headSize * 0.6)
+                        local d = (hd.Position - humanoidRootPart.Position).Magnitude
+                        if d < reach and humanoidRootPart.AssemblyLinearVelocity.Y < 8 then
+                            applyJumpBoost(humanoidRootPart)
+                            break
+                        end
+                    end
+                end
+            end
+        end
+
+        -- Only set WalkSpeed when the toggle is on. Don't force 16 otherwise.
+        if cfg.walkSpeedEnabled and humanoid then
+            humanoid.WalkSpeed = cfg.customWalkSpeed
+        end
+
+        if cfg.noJumpCooldown and humanoid and humanoidRootPart then
+            -- Reset jump when you land so you can jump again immediately
+            if humanoid.FloorMaterial ~= Enum.Material.Air then
+                humanoid.Jump = false
+                humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) and humanoid.FloorMaterial ~= Enum.Material.Air then
+                humanoid.Jump = true
+                humanoidRootPart.AssemblyLinearVelocity = Vector3.new(humanoidRootPart.AssemblyLinearVelocity.X, cfg.customJumpPower or 50, humanoidRootPart.AssemblyLinearVelocity.Z)
+            end
+        end
+
+        if cfg.bigheadEnabled then
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= plr and p.Character then
+                    local hd = p.Character:FindFirstChild("Head")
+                    if hd then
+                        local size = cfg.bigheadSize or 5
+                        hd.Size = Vector3.new(size, 0.4, size)
+                        hd.Transparency = cfg.bigheadTransparency or 0.3
+                        hd.CanCollide = true
+                        hd.Material = Enum.Material.Neon
+                    end
+                end
+            end
+        end
+
+        if cfg.diveBoostEnabled and humanoidRootPart then
+            local look = humanoidRootPart.CFrame.LookVector
+            humanoidRootPart.AssemblyLinearVelocity = humanoidRootPart.AssemblyLinearVelocity + Vector3.new(look.X * (cfg.diveBoostPower or 4) * 0.12, 0, look.Z * (cfg.diveBoostPower or 4) * 0.12)
+        end
+
+        if cfg.autoFollowBallCarrierEnabled and humanoidRootPart and humanoid then
+            local carrier = getBallCarrier()
+            if carrier and carrier.Character then
+                local thrp = carrier.Character:FindFirstChild("HumanoidRootPart")
+                if thrp then
+                    local pred = thrp.Position + thrp.AssemblyLinearVelocity * 0.25
+                    local dir = pred - humanoidRootPart.Position
+                    if dir.Magnitude > 3 then
+                        humanoid:MoveTo(humanoidRootPart.Position + dir.Unit * math.clamp(cfg.autoFollowBlatancy or 0.5, 0.1, 1) * 10)
+                    end
+                end
+            end
+        end
+
+        -- Sticky head
+        if stickyHolding and stickyTarget and stickyTarget.Parent and humanoidRootPart then
+            local targetPos = stickyTarget.Position + Vector3.new(0, 2, 0)
+            local smooth = math.clamp(cfg.stickyHeadSmooth or 0.3, 0.05, 1)
+            humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(CFrame.new(targetPos), smooth)
+            humanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+        end
+
+        -- Ball magnet radius circle (forcefield style)
+        local radiusPart = Workspace:FindFirstChild("BallMagnetRadius")
+        if cfg.showBallRadius and humanoidRootPart then
+            if not radiusPart then
+                radiusPart = Instance.new("Part")
+                radiusPart.Name = "BallMagnetRadius"
+                radiusPart.Anchored = true
+                radiusPart.CanCollide = false
+                radiusPart.Transparency = 0.5
+                radiusPart.Shape = Enum.PartType.Ball
+                radiusPart.Material = Enum.Material.ForceField
+                radiusPart.CastShadow = false
+                radiusPart.Parent = Workspace
+            end
+            local r = cfg.ballMagnetRadius or 100
+            radiusPart.Size = Vector3.new(r * 2, r * 2, r * 2)
+            radiusPart.Color = cfg.ballRadiusColor or Color3.fromRGB(0, 255, 255)
+            radiusPart.CFrame = CFrame.new(humanoidRootPart.Position)
+        elseif radiusPart then
+            radiusPart:Destroy()
+        end
+    end)
+
+    local MenuGroup = Tabs['UI Settings']:AddLeftGroupbox('Menu')
+    MenuGroup:AddButton('Unload', function() Library:Unload() end)
+    MenuGroup:AddLabel('Menu bind'):AddKeyPicker('MenuKeybind', { Default = 'LeftControl', NoUI = true, Text = 'Menu keybind' })
+
+    Library.ToggleKeybind = Options.MenuKeybind
+
+    ThemeManager:SetLibrary(Library)
+    SaveManager:SetLibrary(Library)
+
+    SaveManager:IgnoreThemeSettings()
+    SaveManager:SetIgnoreIndexes({})
+
+    ThemeManager:SetFolder('Midnight.cc')
+    SaveManager:SetFolder('Midnight.cc/Config')
+
+    -- Force the dark theme from screenshot
+    pcall(function()
+        Library.AccentColor = Color3.fromRGB(255, 255, 255)
+        Library.BackgroundColor = Color3.fromRGB(20, 20, 20)
+        Library.MainColor = Color3.fromRGB(25, 25, 25)
+        Library.OutlineColor = Color3.fromRGB(40, 40, 40)
+        Library.FontColor = Color3.fromRGB(255, 255, 255)
+        Library.DisabledColor = Color3.fromRGB(100, 100, 100)
+        if Library.UpdateColorsUsingRegistry then
+            Library:UpdateColorsUsingRegistry()
+        end
+    end)
+
+    SaveManager:BuildConfigSection(Tabs['UI Settings'])
+    ThemeManager:ApplyToTab(Tabs['UI Settings'])
+
+    SaveManager:LoadAutoloadConfig()
+
+    Library:Notify('Midnight.cc loaded!', 5)
+
+    game.Players.PlayerRemoving:Connect(function(p)
+        if p == plr then
+            ConnectionManager:CleanupAll()
+        end
+    end)
+end
+
+end -- End main scope
+
+print("Midnight.cc loaded")
