@@ -1532,6 +1532,7 @@ else
         isFlying = false,
         walkSpeedEnabled = false,
         teleportForwardEnabled = false,
+        forwardKey = Enum.KeyCode.V,
         kickingAimbotEnabled = false,
         jumpPowerEnabled = false,
         bigheadEnabled = false,
@@ -1936,6 +1937,37 @@ else
     WalkGroup:AddToggle('Walk', { Text = 'WalkSpeed', Default = false, Callback = function(v) cfg.walkSpeedEnabled = v end })
     WalkGroup:AddSlider('WS', { Text = 'Speed', Default = 22, Min = 16, Max = 35, Rounding = 1, Callback = function(v) cfg.customWalkSpeed = v end })
 
+    local TPGroup = Tabs.Player:AddLeftGroupbox('Forward TP')
+    TPGroup:AddToggle('ForwardTP', {
+        Text = 'Forward TP',
+        Default = false,
+        Callback = function(v)
+            cfg.teleportForwardEnabled = v
+        end
+    })
+    TPGroup:AddLabel('Key'):AddKeyPicker('ForwardKey', {
+        Default = 'V',
+        Text = 'Forward TP',
+        NoUI = false,
+        Callback = function(key)
+            if typeof(key) == "EnumItem" then
+                cfg.forwardKey = key
+            elseif typeof(key) == "string" then
+                cfg.forwardKey = Enum.KeyCode[key] or Enum.KeyCode.V
+            end
+        end
+    })
+    TPGroup:AddSlider('ForwardDist', {
+        Text = 'Distance (studs)',
+        Default = 12,
+        Min = 3,
+        Max = 30,
+        Rounding = 1,
+        Callback = function(v)
+            cfg.forwardDist = v
+        end
+    })
+
     local JumpGroup = Tabs.Player:AddLeftGroupbox('Jump')
     JumpGroup:AddToggle('Jump', { Text = 'Jump Power', Default = false, Callback = function(v) cfg.jumpPowerEnabled = v end })
     JumpGroup:AddSlider('JP', { Text = 'Jump Power', Default = 50, Min = 20, Max = 120, Rounding = 1, Callback = function(v) cfg.customJumpPower = v end })
@@ -2178,11 +2210,12 @@ else
         if gp then return end
         if input.KeyCode == Enum.KeyCode.Space and cfg.jumpPowerEnabled and humanoidRootPart then
             humanoidRootPart.AssemblyLinearVelocity = Vector3.new(humanoidRootPart.AssemblyLinearVelocity.X, cfg.customJumpPower, humanoidRootPart.AssemblyLinearVelocity.Z)
-        elseif input.KeyCode == Enum.KeyCode.V and humanoidRootPart then
+        elseif cfg.teleportForwardEnabled and humanoidRootPart and (input.KeyCode == cfg.forwardKey or (typeof(cfg.forwardKey) == "string" and input.KeyCode.Name == cfg.forwardKey)) then
             local look = humanoidRootPart.CFrame.LookVector
             local dist = cfg.forwardDist or 12
             local forward = look * dist
             humanoidRootPart.CFrame = humanoidRootPart.CFrame + Vector3.new(forward.X, 0, forward.Z)
+            print("Forward TP:", dist)
         elseif cfg.magnetEnabled and humanoidRootPart and (input.KeyCode == cfg.ballMagnetKey or (typeof(cfg.ballMagnetKey) == "string" and input.KeyCode.Name == cfg.ballMagnetKey)) then
             local ball = getFootball()
             if ball then
