@@ -1651,6 +1651,8 @@ else
     local function smoothTeleportToBall()
         local ball = getFootball()
         if not ball or not humanoidRootPart then return end
+        -- Stop if ball is caught
+        if ball.Parent and ball.Parent:FindFirstChildOfClass("Humanoid") then return end
         local dist = (ball.Position - humanoidRootPart.Position).Magnitude
         if dist > 250 then return end
 
@@ -1659,20 +1661,41 @@ else
         local target = ball.Position + offset + Vector3.new(0, 1.2, 0)
         local look = (ball.Position - humanoidRootPart.Position).Unit
 
-        -- Scale the lerp by the slider so 0.01 is actually slow
-        local lerpAmount = math.clamp(cfg.magnetSmoothness, 0.005, 1) * 0.35
+        local lerpAmount = math.clamp(cfg.magnetSmoothness, 0.005, 1) * 0.25
         humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(CFrame.new(target, target + look), lerpAmount)
 
-        local pullVel = (target - humanoidRootPart.Position).Unit * (18 * cfg.magnetSmoothness + 4)
-        humanoidRootPart.AssemblyLinearVelocity = pullVel
+        -- Gentle velocity, don't override completely
+        local pullVel = (target - humanoidRootPart.Position).Unit * (12 * cfg.magnetSmoothness + 2)
+        local current = humanoidRootPart.AssemblyLinearVelocity
+        humanoidRootPart.AssemblyLinearVelocity = Vector3.new(
+            pullVel.X * 0.6 + current.X * 0.4,
+            pullVel.Y * 0.5 + current.Y * 0.5,
+            pullVel.Z * 0.6 + current.Z * 0.4
+        )
     end
 
     RunService.Heartbeat:Connect(function()
         if cfg.isPullingBall and cfg.pullVectorEnabled then
-            teleportToBall()
+            local ball = getFootball()
+            if ball then
+                teleportToBall()
+            else
+                cfg.isPullingBall = false
+                if humanoidRootPart then
+                    humanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+                end
+            end
         end
         if cfg.isSmoothPulling and cfg.smoothPullEnabled then
-            smoothTeleportToBall()
+            local ball = getFootball()
+            if ball then
+                smoothTeleportToBall()
+            else
+                cfg.isSmoothPulling = false
+                if humanoidRootPart then
+                    humanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+                end
+            end
         end
     end)
 
@@ -1682,23 +1705,9 @@ else
             (input.UserInputType == Enum.UserInputType.Gamepad1 and input.KeyCode == Enum.KeyCode.ButtonR2) then
             if cfg.pullVectorEnabled then
                 cfg.isPullingBall = true
-                local ball = getFootball()
-                print("Pull started | Ball found:", ball ~= nil)
-                spawn(function()
-                    while cfg.isPullingBall do
-                        teleportToBall()
-                        task.wait(0.03)
-                    end
-                end)
             end
             if cfg.smoothPullEnabled then
                 cfg.isSmoothPulling = true
-                spawn(function()
-                    while cfg.isSmoothPulling do
-                        smoothTeleportToBall()
-                        task.wait(0.01)
-                    end
-                end)
             end
         end
     end)
@@ -1708,6 +1717,7 @@ else
             (input.UserInputType == Enum.UserInputType.Gamepad1 and input.KeyCode == Enum.KeyCode.ButtonR2) then
             cfg.isPullingBall = false
             cfg.isSmoothPulling = false
+            -- Don't zero velocity so you don't freeze mid-air
         end
     end)
 
