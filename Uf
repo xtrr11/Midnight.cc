@@ -1549,12 +1549,26 @@ else
         customWalkSpeed = 25,
         flySpeed = 50,
         customJumpPower = 50,
+        noJumpCooldown = false,
         bigheadSize = 1,
         bigheadTransparency = 0.5,
         tackleReachDistance = 5,
         playerHitboxSize = 5,
         maxPullDistance = 100,
         autoFollowBlatancy = 0.5,
+        forwardDist = 12,
+        ballMagnetKey = Enum.KeyCode.B,
+        magnetEnabled = false,
+        jumpBoostEnabled = false,
+        BOOST_FORCE_Y = 40,
+        stickyHeadEnabled = false,
+        stickyHeadKey = Enum.KeyCode.G,
+        stickyHeadRange = 20,
+        stickyHeadSmooth = 0.3,
+        qbAimbotEnabled = false,
+        ballMagnetRadius = 100,
+        showBallRadius = false,
+        ballRadiusColor = Color3.fromRGB(0, 200, 255),
         BOOST_FORCE_Y = 32,
         BALL_DETECTION_RADIUS = 10,
         BOOST_COOLDOWN = 1,
@@ -1644,8 +1658,12 @@ else
         local target = ball.Position + offset + Vector3.new(0, 1.2, 0)
         local look = (ball.Position - humanoidRootPart.Position).Unit
 
-        humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(CFrame.new(target, target + look), 0.3)
-        humanoidRootPart.AssemblyLinearVelocity = (target - humanoidRootPart.Position).Unit * 35
+        -- Scale the lerp by the slider so 0.01 is actually slow
+        local lerpAmount = math.clamp(cfg.magnetSmoothness, 0.005, 1) * 0.35
+        humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(CFrame.new(target, target + look), lerpAmount)
+
+        local pullVel = (target - humanoidRootPart.Position).Unit * (18 * cfg.magnetSmoothness + 4)
+        humanoidRootPart.AssemblyLinearVelocity = pullVel
     end
 
     RunService.Heartbeat:Connect(function()
@@ -1705,6 +1723,7 @@ else
         Player = Window:AddTab('Player'),
         Hitbox = Window:AddTab('Hitbox'),
         Automatic = Window:AddTab('Automatic'),
+        World = Window:AddTab('World'),
         ['UI Settings'] = Window:AddTab('UI Settings'),
     }
 
@@ -1721,12 +1740,12 @@ else
 
     LegitPullGroup:AddSlider('MagnetSmoothness', {
         Text = 'Vector Smoothing',
-        Default = 0.15,
-        Min = 0.01,
-        Max = 1.0,
-        Rounding = 2,
+        Default = 0.08,
+        Min = 0.005,
+        Max = 0.5,
+        Rounding = 3,
         Compact = false,
-        Tooltip = 'Lower = smoother, Higher = faster',
+        Tooltip = 'Lower = slower / smoother',
         Callback = function(value)
             cfg.magnetSmoothness = value
         end
@@ -1790,6 +1809,42 @@ else
         end
     })
 
+    -- Tackle reach widget
+    local tackleWidget = Instance.new("ScreenGui")
+    tackleWidget.Name = "TackleWidget"
+    tackleWidget.ResetOnSpawn = false
+    tackleWidget.Parent = plr:WaitForChild("PlayerGui")
+
+    local widgetFrame = Instance.new("Frame")
+    widgetFrame.Size = UDim2.new(0, 140, 0, 36)
+    widgetFrame.Position = UDim2.new(1, -160, 0.5, -18)
+    widgetFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    widgetFrame.BorderSizePixel = 0
+    widgetFrame.Visible = false
+    widgetFrame.Parent = tackleWidget
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 6)
+    corner.Parent = widgetFrame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(0, 200, 255)
+    stroke.Thickness = 1.5
+    stroke.Parent = widgetFrame
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = "Tackle Reach"
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextSize = 14
+    label.Font = Enum.Font.GothamBold
+    label.Parent = widgetFrame
+
+    local function updateTackleWidget()
+        widgetFrame.Visible = cfg.tackleReachEnabled
+    end
+
     local TackleReachGroup = Tabs.Hitbox:AddLeftGroupbox('Tackle Reach')
 
     TackleReachGroup:AddToggle('TackleReachToggle', {
@@ -1798,6 +1853,7 @@ else
         Tooltip = 'Old tackle reach',
         Callback = function(enabled)
             cfg.tackleReachEnabled = enabled
+            updateTackleWidget()
 
             if enabled then
                 task.spawn(function()
@@ -1838,6 +1894,11 @@ else
                 end)
             end
         end
+    }):AddKeyPicker('TackleKey', {
+        Default = 'T',
+        Text = 'Toggle Tackle',
+        NoUI = false,
+        Callback = function() end
     })
 
     TackleReachGroup:AddSlider('TackleReachDistance', {
@@ -1869,7 +1930,7 @@ else
             end
         end
     })
-    BigHeadGroup:AddSlider('BigSize', { Text = 'Head Size', Default = 3, Min = 1, Max = 8, Rounding = 1, Callback = function(v) cfg.bigheadSize = v end })
+    BigHeadGroup:AddSlider('BigSize', { Text = 'Platform Size', Default = 6, Min = 2, Max = 15, Rounding = 1, Callback = function(v) cfg.bigheadSize = v end })
 
     local WalkGroup = Tabs.Player:AddLeftGroupbox('WalkSpeed')
     WalkGroup:AddToggle('Walk', { Text = 'WalkSpeed', Default = false, Callback = function(v) cfg.walkSpeedEnabled = v end })
@@ -1878,26 +1939,362 @@ else
     local JumpGroup = Tabs.Player:AddLeftGroupbox('Jump')
     JumpGroup:AddToggle('Jump', { Text = 'Jump Power', Default = false, Callback = function(v) cfg.jumpPowerEnabled = v end })
     JumpGroup:AddSlider('JP', { Text = 'Jump Power', Default = 50, Min = 20, Max = 120, Rounding = 1, Callback = function(v) cfg.customJumpPower = v end })
+    JumpGroup:AddToggle('NoJumpCD', {
+        Text = 'No Jump Cooldown',
+        Default = false,
+        Callback = function(v)
+            cfg.noJumpCooldown = v
+        end
+    })
 
     local DiveGroup = Tabs.Player:AddRightGroupbox('Dive')
     DiveGroup:AddToggle('Dive', { Text = 'Dive Boost', Default = false, Callback = function(v) cfg.diveBoostEnabled = v end })
     DiveGroup:AddSlider('DP', { Text = 'Dive Power', Default = 4, Min = 1, Max = 12, Rounding = 1, Callback = function(v) cfg.diveBoostPower = v end })
 
-    local FollowGroup = Tabs.Player:AddRightGroupbox('Auto Follow')
-    FollowGroup:AddToggle('Follow', { Text = 'Auto Follow Ball Carrier', Default = false, Callback = function(v) cfg.autoFollowBallCarrierEnabled = v end })
-    FollowGroup:AddSlider('Blat', { Text = 'Blatancy', Default = 0.5, Min = 0.1, Max = 1, Rounding = 2, Callback = function(v) cfg.autoFollowBlatancy = v end })
+    local WorldGroup = Tabs.World:AddLeftGroupbox('World')
+    WorldGroup:AddDropdown('Sky', {
+        Values = {'Default', 'Galaxy', 'Night', 'Sunset', 'Snow'},
+        Default = 1,
+        Multi = false,
+        Text = 'Sky Changer',
+        Callback = function(v)
+            local Lighting = game:GetService("Lighting")
+            local sky = Lighting:FindFirstChildOfClass("Sky")
+            if not sky then
+                sky = Instance.new("Sky", Lighting)
+            end
+            if v == "Galaxy" then
+                sky.SkyboxBk = "rbxassetid://159454299"
+                sky.SkyboxDn = "rbxassetid://159454296"
+                sky.SkyboxFt = "rbxassetid://159454293"
+                sky.SkyboxLf = "rbxassetid://159454286"
+                sky.SkyboxRt = "rbxassetid://159454300"
+                sky.SkyboxUp = "rbxassetid://159454288"
+            elseif v == "Night" then
+                sky.SkyboxBk = "rbxassetid://12064107"
+                sky.SkyboxDn = "rbxassetid://12064152"
+                sky.SkyboxFt = "rbxassetid://12064121"
+                sky.SkyboxLf = "rbxassetid://12063984"
+                sky.SkyboxRt = "rbxassetid://12064115"
+                sky.SkyboxUp = "rbxassetid://12064131"
+            elseif v == "Sunset" then
+                sky.SkyboxBk = "rbxassetid://271042516"
+                sky.SkyboxDn = "rbxassetid://271077243"
+                sky.SkyboxFt = "rbxassetid://271042556"
+                sky.SkyboxLf = "rbxassetid://271042310"
+                sky.SkyboxRt = "rbxassetid://271042467"
+                sky.SkyboxUp = "rbxassetid://271077958"
+            elseif v == "Snow" then
+                -- Simple white sky
+                sky.SkyboxBk = "rbxassetid://6444884337"
+                sky.SkyboxDn = "rbxassetid://6444884337"
+                sky.SkyboxFt = "rbxassetid://6444884337"
+                sky.SkyboxLf = "rbxassetid://6444884337"
+                sky.SkyboxRt = "rbxassetid://6444884337"
+                sky.SkyboxUp = "rbxassetid://6444884337"
+                Lighting.FogColor = Color3.fromRGB(220, 220, 230)
+                Lighting.FogEnd = 200
+                -- Snowflakes
+                local snow = Workspace:FindFirstChild("SnowEffect")
+                if snow then snow:Destroy() end
+                snow = Instance.new("Part")
+                snow.Name = "SnowEffect"
+                snow.Anchored = true
+                snow.CanCollide = false
+                snow.Transparency = 1
+                snow.Size = Vector3.new(200, 1, 200)
+                snow.Position = (humanoidRootPart and humanoidRootPart.Position or Vector3.new(0, 50, 0)) + Vector3.new(0, 40, 0)
+                snow.Parent = Workspace
+                local emitter = Instance.new("ParticleEmitter")
+                emitter.Name = "Flakes"
+                emitter.Texture = "rbxassetid://241594419"
+                emitter.Rate = 300
+                emitter.Lifetime = NumberRange.new(5, 10)
+                emitter.Speed = NumberRange.new(3, 8)
+                emitter.SpreadAngle = Vector2.new(45, 45)
+                emitter.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0.2)})
+                emitter.Color = ColorSequence.new(Color3.new(1, 1, 1))
+                emitter.Transparency = NumberSequence.new(0.3)
+                emitter.Parent = snow
+                ConnectionManager:Add("SnowFollow", RunService.Heartbeat:Connect(function()
+                    if snow and snow.Parent and humanoidRootPart then
+                        snow.Position = humanoidRootPart.Position + Vector3.new(0, 35, 0)
+                    end
+                end))
+                print("Snow effect started")
+            else
+                local snow = Workspace:FindFirstChild("SnowEffect")
+                if snow then snow:Destroy() end
+                ConnectionManager:Remove("SnowFollow")
+                Lighting.FogEnd = 100000
+                sky:Destroy()
+            end
+        end
+    })
+    WorldGroup:AddToggle('Potato', {
+        Text = 'Potato Graphics',
+        Default = false,
+        Callback = function(v)
+            local Lighting = game:GetService("Lighting")
+            if v then
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+                Lighting.GlobalShadows = false
+                Lighting.FogEnd = 100
+                for _, p in ipairs(Workspace:GetDescendants()) do
+                    if p:IsA("ParticleEmitter") or p:IsA("Trail") or p:IsA("Beam") then
+                        p.Enabled = false
+                    end
+                end
+            else
+                settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic
+                Lighting.GlobalShadows = true
+            end
+        end
+    })
+
+    local StickyGroup = Tabs.Player:AddRightGroupbox('Sticky Head')
+    StickyGroup:AddToggle('Sticky', {
+        Text = 'Sticky Head',
+        Default = false,
+        Callback = function(v)
+            cfg.stickyHeadEnabled = v
+            if not v then stickyHolding = false stickyTarget = nil end
+        end
+    })
+    StickyGroup:AddLabel('Hold Key'):AddKeyPicker('StickyKey', {
+        Default = 'G',
+        Text = 'Sticky',
+        NoUI = false,
+        Callback = function(key)
+            if typeof(key) == "EnumItem" then
+                cfg.stickyHeadKey = key
+            elseif typeof(key) == "string" then
+                cfg.stickyHeadKey = Enum.KeyCode[key] or Enum.KeyCode.G
+            end
+        end
+    })
+    StickyGroup:AddSlider('StickyRange', {
+        Text = 'Range (studs)',
+        Default = 20,
+        Min = 5,
+        Max = 60,
+        Rounding = 1,
+        Callback = function(v) cfg.stickyHeadRange = v end
+    })
+    StickyGroup:AddSlider('StickySmooth', {
+        Text = 'Smoothness',
+        Default = 0.3,
+        Min = 0.05,
+        Max = 1,
+        Rounding = 2,
+        Callback = function(v) cfg.stickyHeadSmooth = v end
+    })
+
+    local JumpBoostGroup = Tabs.Player:AddLeftGroupbox('Jump Boost')
+    JumpBoostGroup:AddToggle('JumpBoost', {
+        Text = 'Jump Boost (on heads)',
+        Default = false,
+        Callback = function(v)
+            cfg.jumpBoostEnabled = v
+        end
+    })
+    JumpBoostGroup:AddSlider('BoostForce', {
+        Text = 'Boost Force',
+        Default = 40,
+        Min = 15,
+        Max = 80,
+        Rounding = 1,
+        Callback = function(v)
+            cfg.BOOST_FORCE_Y = v
+        end
+    })
+
+    local MagnetGroup = Tabs.Main:AddRightGroupbox('Ball Magnet')
+    MagnetGroup:AddToggle('MagnetEnabled', {
+        Text = 'Desync Magnet',
+        Default = false,
+        Callback = function(v)
+            cfg.magnetEnabled = v
+            if not v then
+                magnetHolding = false
+                magnetBall = nil
+            end
+        end
+    })
+    MagnetGroup:AddLabel('Ball Magnet Key'):AddKeyPicker('BallMagnetKey', {
+        Default = 'B',
+        Text = 'Ball Magnet',
+        NoUI = false,
+        Callback = function(key)
+            if typeof(key) == "EnumItem" then
+                cfg.ballMagnetKey = key
+            elseif typeof(key) == "string" then
+                cfg.ballMagnetKey = Enum.KeyCode[key] or Enum.KeyCode.B
+            end
+        end
+    })
+    MagnetGroup:AddSlider('BallMagnetRadius', {
+        Text = 'Magnet Radius',
+        Default = 100,
+        Min = 10,
+        Max = 9999,
+        Rounding = 0,
+        Compact = false,
+        Callback = function(v)
+            cfg.ballMagnetRadius = v
+        end
+    })
+    MagnetGroup:AddToggle('ShowRadius', {
+        Text = 'Show Radius Circle',
+        Default = false,
+        Callback = function(v)
+            cfg.showBallRadius = v
+        end
+    }):AddColorPicker('RadiusColor', {
+        Default = Color3.fromRGB(0, 200, 255),
+        Title = 'Radius Color',
+        Callback = function(v)
+            cfg.ballRadiusColor = v
+        end
+    })
+
+    local magnetEnabled = false
+    local magnetBall = nil
+    local magnetHolding = false
+
+    local function applyJumpBoost(root)
+        local bv = Instance.new("BodyVelocity")
+        bv.Velocity = Vector3.new(0, cfg.BOOST_FORCE_Y or 40, 0)
+        bv.MaxForce = Vector3.new(0, math.huge, 0)
+        bv.P = 5000
+        bv.Parent = root
+        game:GetService("Debris"):AddItem(bv, 0.18)
+    end
+
+    local stickyHolding = false
+    local stickyTarget = nil
 
     UserInputService.InputBegan:Connect(function(input, gp)
         if gp then return end
         if input.KeyCode == Enum.KeyCode.Space and cfg.jumpPowerEnabled and humanoidRootPart then
             humanoidRootPart.AssemblyLinearVelocity = Vector3.new(humanoidRootPart.AssemblyLinearVelocity.X, cfg.customJumpPower, humanoidRootPart.AssemblyLinearVelocity.Z)
+        elseif input.KeyCode == Enum.KeyCode.V and humanoidRootPart then
+            local look = humanoidRootPart.CFrame.LookVector
+            local dist = cfg.forwardDist or 12
+            local forward = look * dist
+            humanoidRootPart.CFrame = humanoidRootPart.CFrame + Vector3.new(forward.X, 0, forward.Z)
+        elseif cfg.magnetEnabled and humanoidRootPart and (input.KeyCode == cfg.ballMagnetKey or (typeof(cfg.ballMagnetKey) == "string" and input.KeyCode.Name == cfg.ballMagnetKey)) then
+            local ball = getFootball()
+            if ball then
+                local dist = (ball.Position - humanoidRootPart.Position).Magnitude
+                if dist <= (cfg.ballMagnetRadius or 100) then
+                    magnetBall = ball
+                    magnetHolding = true
+                    print("Desync magnet: holding")
+                else
+                    print("Desync magnet: ball too far")
+                end
+            else
+                print("Desync magnet: no free ball")
+            end
+        elseif cfg.stickyHeadEnabled and (input.KeyCode == cfg.stickyHeadKey or (typeof(cfg.stickyHeadKey) == "string" and input.KeyCode.Name == cfg.stickyHeadKey)) then
+            stickyHolding = true
+            local closest, cd = nil, cfg.stickyHeadRange or 20
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= plr and p.Character then
+                    local hd = p.Character:FindFirstChild("Head")
+                    if hd then
+                        local d = (hd.Position - humanoidRootPart.Position).Magnitude
+                        if d < cd then
+                            closest = hd
+                            cd = d
+                        end
+                    end
+                end
+            end
+            stickyTarget = closest
+            if closest then print("Sticky: locked on") else print("Sticky: no head in range") end
+        elseif input.KeyCode == Enum.KeyCode.T then
+            local opt = Options and Options.TackleReachToggle
+            if opt then
+                opt:SetValue(not opt.Value)
+            else
+                cfg.tackleReachEnabled = not cfg.tackleReachEnabled
+                updateTackleWidget()
+            end
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.KeyCode == cfg.ballMagnetKey or (typeof(cfg.ballMagnetKey) == "string" and input.KeyCode.Name == cfg.ballMagnetKey) then
+            magnetHolding = false
+            magnetBall = nil
+        end
+        if input.KeyCode == cfg.stickyHeadKey or (typeof(cfg.stickyHeadKey) == "string" and input.KeyCode.Name == cfg.stickyHeadKey) then
+            stickyHolding = false
+            stickyTarget = nil
+        end
+    end)
+
+    -- Desync magnet (server sees you at the ball for a frame)
+    local ogCFrame = CFrame.new()
+    local prevent = false
+    local oldIndex
+    oldIndex = hookmetamethod(game, "__index", function(self, key)
+        if magnetHolding and not checkcaller() and key == "CFrame" and self == humanoidRootPart and prevent then
+            return ogCFrame
+        end
+        return oldIndex(self, key)
+    end)
+
+    RunService.Heartbeat:Connect(function()
+        if magnetHolding and magnetBall and magnetBall.Parent and humanoidRootPart then
+            local dist = (magnetBall.Position - humanoidRootPart.Position).Magnitude
+            if dist > (cfg.ballMagnetRadius or 100) then return end
+
+            ogCFrame = humanoidRootPart.CFrame
+            prevent = true
+            humanoidRootPart.CFrame = magnetBall.CFrame
+            RunService.RenderStepped:Wait()
+            humanoidRootPart.CFrame = ogCFrame
+            prevent = false
         end
     end)
 
     RunService.Heartbeat:Connect(function()
+        -- Jump boost on head touch (works with bighead platform)
+        if cfg.jumpBoostEnabled and humanoidRootPart then
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= plr and p.Character then
+                    local hd = p.Character:FindFirstChild("Head")
+                    if hd then
+                        local headSize = hd.Size.Magnitude
+                        local reach = math.max(4, headSize * 0.6)
+                        local d = (hd.Position - humanoidRootPart.Position).Magnitude
+                        if d < reach and humanoidRootPart.AssemblyLinearVelocity.Y < 8 then
+                            applyJumpBoost(humanoidRootPart)
+                            break
+                        end
+                    end
+                end
+            end
+        end
+
         -- Only set WalkSpeed when the toggle is on. Don't force 16 otherwise.
         if cfg.walkSpeedEnabled and humanoid then
             humanoid.WalkSpeed = cfg.customWalkSpeed
+        end
+
+        if cfg.noJumpCooldown and humanoid and humanoidRootPart then
+            -- Reset jump when you land so you can jump again immediately
+            if humanoid.FloorMaterial ~= Enum.Material.Air then
+                humanoid.Jump = false
+                humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) and humanoid.FloorMaterial ~= Enum.Material.Air then
+                humanoid.Jump = true
+                humanoidRootPart.AssemblyLinearVelocity = Vector3.new(humanoidRootPart.AssemblyLinearVelocity.X, cfg.customJumpPower or 50, humanoidRootPart.AssemblyLinearVelocity.Z)
+            end
         end
 
         if cfg.bigheadEnabled then
@@ -1905,9 +2302,11 @@ else
                 if p ~= plr and p.Character then
                     local hd = p.Character:FindFirstChild("Head")
                     if hd then
-                        hd.Size = Vector3.new(cfg.bigheadSize or 3, cfg.bigheadSize or 3, cfg.bigheadSize or 3)
-                        hd.Transparency = cfg.bigheadTransparency or 0.4
+                        local size = cfg.bigheadSize or 5
+                        hd.Size = Vector3.new(size, 0.4, size)
+                        hd.Transparency = cfg.bigheadTransparency or 0.3
                         hd.CanCollide = true
+                        hd.Material = Enum.Material.Neon
                     end
                 end
             end
@@ -1931,6 +2330,36 @@ else
                 end
             end
         end
+
+        -- Sticky head
+        if stickyHolding and stickyTarget and stickyTarget.Parent and humanoidRootPart then
+            local targetPos = stickyTarget.Position + Vector3.new(0, 2, 0)
+            local smooth = math.clamp(cfg.stickyHeadSmooth or 0.3, 0.05, 1)
+            humanoidRootPart.CFrame = humanoidRootPart.CFrame:Lerp(CFrame.new(targetPos), smooth)
+            humanoidRootPart.AssemblyLinearVelocity = Vector3.zero
+        end
+
+        -- Ball magnet radius circle (forcefield style)
+        local radiusPart = Workspace:FindFirstChild("BallMagnetRadius")
+        if cfg.showBallRadius and humanoidRootPart then
+            if not radiusPart then
+                radiusPart = Instance.new("Part")
+                radiusPart.Name = "BallMagnetRadius"
+                radiusPart.Anchored = true
+                radiusPart.CanCollide = false
+                radiusPart.Transparency = 0.5
+                radiusPart.Shape = Enum.PartType.Ball
+                radiusPart.Material = Enum.Material.ForceField
+                radiusPart.CastShadow = false
+                radiusPart.Parent = Workspace
+            end
+            local r = cfg.ballMagnetRadius or 100
+            radiusPart.Size = Vector3.new(r * 2, r * 2, r * 2)
+            radiusPart.Color = cfg.ballRadiusColor or Color3.fromRGB(0, 255, 255)
+            radiusPart.CFrame = CFrame.new(humanoidRootPart.Position)
+        elseif radiusPart then
+            radiusPart:Destroy()
+        end
     end)
 
     local MenuGroup = Tabs['UI Settings']:AddLeftGroupbox('Menu')
@@ -1943,7 +2372,7 @@ else
     SaveManager:SetLibrary(Library)
 
     SaveManager:IgnoreThemeSettings()
-    SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+    SaveManager:SetIgnoreIndexes({})
 
     ThemeManager:SetFolder('Midnight.cc')
     SaveManager:SetFolder('Midnight.cc/Config')
